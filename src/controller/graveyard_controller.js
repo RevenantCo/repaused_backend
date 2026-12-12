@@ -3,19 +3,58 @@ const { createGraveyardValidation, updateGraveyardValidation } = require('../uti
 const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
 const User = require('../model/user');
+const { projectView } = require('../utils/project_metadata');
+
+// Two-letter avatar text for a graveyard owner, derived from their name.
+function initialsFor(name, nickname) {
+    const source = (name || nickname || '').trim();
+    if (!source) return 'NA';
+
+    const parts = source.split(/\s+/).filter(Boolean);
+
+    if (parts.length >= 2) {
+        return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+
+    return source.slice(0, 2).toUpperCase();
+}
 
 
 // Sends visitors the list of graveyards that are marked as public.
-// Only the title and description are shown.
+// Each graveyard includes its owner summary and project count for the cards.
 async function getGraveyards(req, res, next) {
     try {
         const graveyards = await Graveyard
             .find({ is_public: true })
-            .select('title description')
+            .select('title description owner')
+            .populate('owner', 'name nickname')
             .lean();
+
+        const counts = await Project.aggregate([
+            { $match: { graveyard: { $in: graveyards.map(g => g._id) } } },
+            { $group: { _id: '$graveyard', count: { $sum: 1 } } },
+        ]);
+        const countsByGraveyard = new Map(
+            counts.map(({ _id, count }) => [_id.toString(), count]),
+        );
+
         return res.status(200).json({
             message: "Graveyards fetched successfully",
-            data: graveyards
+            data: graveyards.map(graveyard => {
+                const ownerName = graveyard.owner?.name || '';
+                const nickname = graveyard.owner?.nickname || '';
+
+                return {
+                    ...graveyard,
+                    owner: {
+                        name: ownerName,
+                        nickname,
+                        initials: initialsFor(ownerName, nickname),
+                        handle: nickname,
+                    },
+                    count: countsByGraveyard.get(graveyard._id.toString()) || 0,
+                };
+            }),
         });
     } catch (error) {
         next(error);
@@ -52,19 +91,15 @@ async function getGraveyardById(req, res, next) {
 
         const projects = await Project
             .find({ graveyard: id })
-            .select('_id name epitaph description')
+            .select('_id name epitaph description github author resurrected flowers')
+            .populate('author', 'name nickname')
             .lean();
         return res.status(200).json({
             message: "Graveyards details fetched successfully",
             data: {
                 title: graveyard.title,
                 description: graveyard.description,
-                projects: projects.map(proj => ({
-                    id: proj._id,
-                    name: proj.name,
-                    epitaph: proj.epitaph,
-                    description: proj.description,
-                })),
+                projects: projects.map(projectView),
             },
         });
     } catch (error) {

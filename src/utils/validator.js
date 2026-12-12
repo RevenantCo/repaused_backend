@@ -156,6 +156,7 @@ const GITHUB_PROJECT_FIELDS = [
     'readme',
     'description',
     'stars',
+    'commits',
     'main_language',
     'last_commit_date',
     'creation_date',
@@ -195,6 +196,12 @@ function validateGithub(raw, fields) {
         if (field === 'stars') {
             if (!Number.isInteger(value) || value < 0) {
                 fields[label] = 'Stars must be a non-negative integer';
+            } else {
+                data[field] = value;
+            }
+        } else if (field === 'commits') {
+            if (!Number.isInteger(value) || value < 0) {
+                fields[label] = 'Commits must be a non-negative integer';
             } else {
                 data[field] = value;
             }
@@ -248,6 +255,25 @@ function createProjectValidation(body) {
     if (!description) fields.description = 'Description is required';
     else data.description = description;
 
+    if (body.author !== undefined) {
+        if (typeof body.author !== 'string' || !/^[0-9a-fA-F]{24}$/.test(body.author)) {
+            fields.author = 'Must be a valid user id';
+        } else {
+            data.author = body.author;
+        }
+    }
+    if (body.resurrected !== undefined) {
+        if (typeof body.resurrected !== 'boolean') fields.resurrected = 'Resurrected must be a boolean';
+        else data.resurrected = body.resurrected;
+    }
+    if (body.flowers !== undefined) {
+        if (!Number.isInteger(body.flowers) || body.flowers < 0) {
+            fields.flowers = 'Flowers must be a non-negative integer';
+        } else {
+            data.flowers = body.flowers;
+        }
+    }
+
     const github = validateGithub(extractGithub(body), fields);
     if (Object.keys(github).length) data.github = github;
 
@@ -266,6 +292,25 @@ function updateProjectValidation(body) {
             fields[key] = `${key[0].toUpperCase() + key.slice(1)} is required`;
         } else {
             data[key] = value;
+        }
+    }
+
+    if (body.author !== undefined) {
+        if (typeof body.author !== 'string' || !/^[0-9a-fA-F]{24}$/.test(body.author)) {
+            fields.author = 'Must be a valid user id';
+        } else {
+            data.author = body.author;
+        }
+    }
+    if (body.resurrected !== undefined) {
+        if (typeof body.resurrected !== 'boolean') fields.resurrected = 'Resurrected must be a boolean';
+        else data.resurrected = body.resurrected;
+    }
+    if (body.flowers !== undefined) {
+        if (!Number.isInteger(body.flowers) || body.flowers < 0) {
+            fields.flowers = 'Flowers must be a non-negative integer';
+        } else {
+            data.flowers = body.flowers;
         }
     }
 

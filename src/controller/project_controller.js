@@ -3,6 +3,7 @@ const Project = require('../model/project');
 const Graveyard = require('../model/graveyard');
 const { createProjectValidation, updateProjectValidation } = require('../utils/validator');
 const { getRequester, getOwnedProject } = require('../utils/project_access');
+const { projectView } = require('../utils/project_metadata');
 
 // Adds a new abandoned project inside one of the logged-in user's graveyards.
 // The GitHub details are typed in by the owner; nothing is fetched from GitHub.
@@ -36,11 +37,20 @@ async function createProject(req, res, next) {
             });
         }
 
+        if (!result.data.author) {
+            result.data.author = user._id;
+        }
+
         const project = await Project.create({ ...result.data, graveyard: id });
+
+        const saved = await Project.findById(project._id)
+            .select('name epitaph description github author resurrected flowers')
+            .populate('author', 'name nickname')
+            .lean();
 
         return res.status(201).json({
             message: 'Project created successfully',
-            data: project,
+            data: projectView(saved),
         });
     } catch (error) {
         return next(error);
@@ -87,9 +97,14 @@ async function updateProject(req, res, next) {
         Object.assign(project, result.data);
         await project.save();
 
+        const saved = await Project.findById(id)
+            .select('name epitaph description github author resurrected flowers')
+            .populate('author', 'name nickname')
+            .lean();
+
         return res.status(200).json({
             message: 'Project updated successfully',
-            data: project,
+            data: projectView(saved),
         });
     } catch (error) {
         return next(error);
@@ -109,7 +124,8 @@ async function getProject(req, res, next) {
 
         const project = await Project
             .findById(id)
-            .select('name epitaph description github')
+            .select('name epitaph description github author resurrected flowers')
+            .populate('author', 'name nickname')
             .lean();
 
         if (!project) {
@@ -119,13 +135,7 @@ async function getProject(req, res, next) {
         }
 
         return res.status(200).json({
-            data: {
-                id: project._id,
-                name: project.name,
-                epitaph: project.epitaph,
-                description: project.description,
-                github: project.github || {},
-            },
+            data: projectView(project),
         });
     } catch (error) {
         

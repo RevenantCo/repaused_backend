@@ -22,12 +22,26 @@ const ProjectSchema = new Schema({
         required: 'Description is required',
         trim: true,
     },
+    author: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+    },
+    resurrected: {
+        type: Boolean,
+        default: false,
+    },
+    flowers: {
+        type: Number,
+        min: 0,
+        default: 0,
+    },
     github: {
         repository_url: { type: String, trim: true },
         repo_name: { type: String, trim: true },
         readme: { type: String, trim: true },  
         description: { type: String, trim: true },
         stars: { type: Number, min: 0 },
+        commits: { type: Number, min: 0 },
         main_language: { type: String, trim: true },
         last_commit_date: { type: Date },
         creation_date: { type: Date },

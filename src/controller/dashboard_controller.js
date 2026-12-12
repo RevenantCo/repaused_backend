@@ -1,6 +1,7 @@
 const { getRequester } = require('../utils/project_access');
 const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
+const { projectView } = require('../utils/project_metadata');
 
 
 // Builds the dashboard data: the logged-in user's graveyards with each one's projects.
@@ -24,20 +25,15 @@ async function getDashboard(req, res, next) {
 
         const projects = await Project
             .find({ graveyard: { $in: ids } })
-            .select('_id graveyard name epitaph description github')
+            .select('_id graveyard name epitaph description github author resurrected flowers')
+            .populate('author', 'name nickname')
             .lean();
 
         const byGraveyard = new Map(ids.map(id => [id.toString(), []]));
 
         for (const project of projects) {
             const key = project.graveyard.toString();
-            byGraveyard.get(key)?.push({
-                id: project._id,
-                name: project.name,
-                epitaph: project.epitaph,
-                description: project.description,
-                github: project.github || {},
-            });
+            byGraveyard.get(key)?.push(projectView(project));
         }
 
         return res.status(200).json({
