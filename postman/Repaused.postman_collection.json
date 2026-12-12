@@ -81,6 +81,23 @@
           "response": []
         },
         {
+          "name": "Get current user",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "me"]
+            },
+            "description": "Returns the account for the stored token. Used by the frontend to restore the session after a refresh."
+          },
+          "response": []
+        },
+        {
           "name": "Update profile",
           "request": {
             "method": "PATCH",

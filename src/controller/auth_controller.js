@@ -3,6 +3,12 @@ let jwt = require('jsonwebtoken');
 
 const { registerValidation, loginValidation, updateProfileValidation } = require('../utils/validator');
 
+// Shape returned to the owner of an account. toJSON() strips private fields
+// (password hash, salt, ...) but also removes `admin`, which the header needs.
+function publicUser(user) {
+    return { ...user.toJSON(), admin: Boolean(user.admin) };
+}
+
 // Creates a new user account after checking the signup details.
 // If someone else already has the nickname, email, or GitHub name, tells the caller.
 async function register(req, res, next) {
@@ -139,6 +145,7 @@ async function login(req, res, next) {
             data: {
                 token: token,
                 expiresIn: expiresIn,
+                user: publicUser(user),
             },
         });
 
@@ -146,6 +153,27 @@ async function login(req, res, next) {
     } catch (error) {
         console.log(error);
         next(error);
+    }
+}
+
+// Returns the signed-in account, used to restore the session after a refresh.
+async function getMe(req, res, next) {
+    try {
+        const user = await User.findById(req.auth.id);
+
+        if (!user) {
+            return res.status(401).json({
+                error: {
+                    message: 'Unauthorized',
+                    status: 401,
+                    code: 'UNAUTHORIZED',
+                },
+            });
+        }
+
+        return res.status(200).json({ data: publicUser(user) });
+    } catch (error) {
+        return next(error);
     }
 }
 
@@ -283,4 +311,4 @@ async function checkGithubUsername(req, res, next) {
 }
 
 
-module.exports = { register, login, updateProfile, deleteAccount, checkNickname, checkGithubUsername };
+module.exports = { register, login, getMe, updateProfile, deleteAccount, checkNickname, checkGithubUsername };

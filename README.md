@@ -102,6 +102,7 @@ Tokens are valid for 24 hours (`expiresIn: 86400`). Requests without a valid tok
 |----------|-----------------------------|------|-----------------------------------------|
 | `POST`   | `/register`                 | No   | Create a user account                   |
 | `POST`   | `/login`                    | No   | Log in with nickname + password         |
+| `GET`    | `/me`                       | Yes  | Get the signed-in user                  |
 | `PATCH`  | `/update-profile`           | Yes  | Update your name, email, GitHub username|
 | `DELETE` | `/delete-account`           | Yes  | Soft-delete your account                |
 | `GET`    | `/check-nickname`           | No   | Is a nickname free?                     |
@@ -129,7 +130,36 @@ Login body and response:
 {
   "ok": true,
   "message": "Login successful",
-  "data": { "token": "eyJhbGciOiJIUzUxMiIs...", "expiresIn": 86400 }
+  "data": {
+    "token": "eyJhbGciOiJIUzUxMiIs...",
+    "expiresIn": 86400,
+    "user": {
+      "name": "Ada Lovelace",
+      "nickname": "ada",
+      "github_username": "ada-dev",
+      "email": "ada@example.com",
+      "admin": false
+    }
+  }
+}
+```
+
+Current user:
+
+```
+GET /api/auth/me
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "data": {
+    "name": "Ada Lovelace",
+    "nickname": "ada",
+    "github_username": "ada-dev",
+    "email": "ada@example.com",
+    "admin": false
+  }
 }
 ```
 
