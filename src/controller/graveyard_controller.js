@@ -4,6 +4,7 @@ const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
 const User = require('../model/user');
 const { projectView } = require('../utils/project_metadata');
+const { escapeRegex, paginationFor, parseListQuery } = require('../utils/list_query');
 
 // Two-letter avatar text for a graveyard owner, derived from their name.
 function initialsFor(name, nickname) {
@@ -24,19 +25,62 @@ function initialsFor(name, nickname) {
 // Each graveyard includes its owner summary and project count for the cards.
 async function getGraveyards(req, res, next) {
     try {
-        const graveyards = await Graveyard
-            .find({ is_public: true })
-            .select('title description owner')
-            .populate('owner', 'name nickname')
-            .lean();
+        const options = parseListQuery(req.query, {
+            allowedSorts: new Set(['created_at', 'title', 'count']),
+        });
+        if (!options) {
+            return res.status(400).json({
+                error: { message: 'Invalid graveyard query parameters', status: 400 },
+            });
+        }
 
-        const counts = await Project.aggregate([
-            { $match: { graveyard: { $in: graveyards.map(g => g._id) } } },
-            { $group: { _id: '$graveyard', count: { $sum: 1 } } },
+        const query = { is_public: true };
+        if (options.filter) {
+            query.title = { $regex: escapeRegex(options.filter), $options: 'i' };
+        }
+
+        const sort = options.sort === 'count'
+            ? { count: options.direction, created_at: -1, _id: -1 }
+            : options.sort === 'title'
+                ? { title: options.direction, _id: options.direction }
+                : { created_at: options.direction, _id: options.direction };
+
+        const [graveyards, total] = await Promise.all([
+            Graveyard.aggregate([
+                { $match: query },
+                {
+                    $lookup: {
+                        from: Project.collection.name,
+                        let: { graveyardId: '$_id' },
+                        pipeline: [
+                            { $match: { $expr: { $eq: ['$graveyard', '$$graveyardId'] } } },
+                            { $count: 'count' },
+                        ],
+                        as: 'projectCount',
+                    },
+                },
+                {
+                    $addFields: {
+                        count: { $ifNull: [{ $arrayElemAt: ['$projectCount.count', 0] }, 0] },
+                    },
+                },
+                { $sort: sort },
+                { $skip: options.skip },
+                { $limit: options.limit },
+                {
+                    $lookup: {
+                        from: User.collection.name,
+                        localField: 'owner',
+                        foreignField: '_id',
+                        pipeline: [{ $project: { name: 1, nickname: 1 } }],
+                        as: 'owner',
+                    },
+                },
+                { $addFields: { owner: { $arrayElemAt: ['$owner', 0] } } },
+                { $project: { title: 1, description: 1, owner: 1, count: 1 } },
+            ]),
+            Graveyard.countDocuments(query),
         ]);
-        const countsByGraveyard = new Map(
-            counts.map(({ _id, count }) => [_id.toString(), count]),
-        );
 
         return res.status(200).json({
             message: "Graveyards fetched successfully",
@@ -52,9 +96,10 @@ async function getGraveyards(req, res, next) {
                         initials: initialsFor(ownerName, nickname),
                         handle: nickname,
                     },
-                    count: countsByGraveyard.get(graveyard._id.toString()) || 0,
+                    count: graveyard.count || 0,
                 };
             }),
+            pagination: paginationFor({ page: options.page, limit: options.limit, total }),
         });
     } catch (error) {
         next(error);
