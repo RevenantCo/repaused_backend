@@ -225,6 +225,53 @@ Create/update graveyard body:
 { "title": "Old Scripts", "description": "Experiments that went nowhere." }
 ```
 
+Public graveyard listing accepts `filter` (title substring), `page` (default
+`1`), `limit` (default `12`, maximum `100`), `sort` (`created_at`, `title`, or
+`count`), and `order` (`asc` or `desc`). It returns the existing `data` array
+plus `pagination: { page, limit, total, hasMore }`. Counts include all projects
+in each graveyard, including resurrected projects.
+
+### Home — `/api/home`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/` | No | Featured projects for the public Home page |
+
+Response:
+
+```json
+{
+  "data": {
+    "featuredProjects": []
+  }
+}
+```
+
+Featured projects belong to public graveyards and are ordered by flowers, then
+creation date, newest first. At most three projects are returned.
+
+### Stats — `/api/stats`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/` | No | Aggregate public project and flower counts |
+
+Response:
+
+```json
+{
+  "data": {
+    "projects": 0,
+    "buried": 0,
+    "resurrected": 0,
+    "flowers": 0
+  }
+}
+```
+
+Counts include projects only when their parent graveyard is public. `buried`
+counts projects that are not resurrected; `projects` includes both categories.
+
 ### Projects — `/api/projects`
 
 | Method  | Path     | Auth | Description                          |
@@ -232,6 +279,23 @@ Create/update graveyard body:
 | `POST`  | `/`      | Yes  | Create a project (send `graveyard` id in body) |
 | `GET`   | `/:id`   | No   | View a project and its GitHub info   |
 | `PATCH` | `/:id`   | Yes  | Edit a project you own               |
+| `GET`   | `/`      | No   | List/search public projects          |
+
+Project listing accepts these optional query parameters:
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `filter` | — | Case-insensitive substring match against project name |
+| `resurrected` | — | Filter by `true` or `false` |
+| `page` | `1` | 1-based page number |
+| `limit` | `8` | Results per page, capped at `100` |
+| `sort` | `created_at` | `created_at`, `flowers`, or `name` |
+| `order` | `desc` | `asc` or `desc` |
+
+The list returns the existing `data` array plus `pagination: { page, limit,
+total, hasMore }`; limits default to `8` and are capped at `100`. List/search
+and project detail only expose projects in public graveyards. Invalid or
+unsupported query parameters return `400`.
 
 Create project body:
 
@@ -273,6 +337,16 @@ Projects created without an `author` use the signed-in user as the author.
 | Method | Path | Auth | Description                                      |
 |--------|------|------|--------------------------------------------------|
 | `GET`  | `/`  | Yes  | Your graveyards, each with its projects          |
+| `GET`  | `/graveyards` | Yes | Paginated graveyards you own |
+| `GET`  | `/projects` | Yes | Paginated projects in graveyards you own |
+
+The existing grouped `GET /api/dashboard` response remains unchanged. The two
+list endpoints accept `filter`, `page` (default `1`), `limit` (default `12`,
+maximum `100`), `sort`, and `order`. Project listing also accepts
+`resurrected=true|false`. Graveyard sorts are `created_at`, `title`, and `count`;
+project sorts are `created_at`, `flowers`, and `name`. Both return `{ data,
+pagination: { page, limit, total, hasMore } }`. Ownership is applied before
+filtering and pagination.
 
 ```json
 {
