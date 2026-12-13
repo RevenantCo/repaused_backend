@@ -6,5 +6,6 @@ const { requireAuth } = require('../middleware/auth');
 router.post('/', requireAuth, controller.createProject);
 router.get('/:id', controller.getProject);
 router.patch('/:id', requireAuth, controller.updateProject);
+router.get('/', controller.getProjects);
 
 module.exports = router;
