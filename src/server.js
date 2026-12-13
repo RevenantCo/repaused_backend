@@ -11,6 +11,7 @@ const authRoutes = require('./routes/auth');
 const graveyardRoutes = require('./routes/graveyard');
 const projectRoutes = require('./routes/project');
 const dashboardRoute = require('./routes/dashboard');
+const homeRoutes = require('./routes/home');
 
 
 app.use(cors());
@@ -27,6 +28,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/graveyards', graveyardRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/dashboard', dashboardRoute);
+app.use('/api/home', homeRoutes);
 
 
 app.use((req, res, next) => {
