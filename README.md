@@ -36,6 +36,8 @@ src/
   utils/
     validator.js                # Request validation helpers
     project_access.js           # Resolve user / project ownership helpers
+scripts/
+  seed.js                       # Demo data generator (npm run seed)
 .env                            # Local secrets (not committed)
 ```
 
@@ -76,6 +78,39 @@ npm start
 
 The API runs at `http://localhost:3000/`.
 
+## Seed demo data
+
+Generate demo users, graveyards, and projects for local browsing:
+
+```bash
+npm run seed
+```
+
+Every seeded account uses the same password (`secret123` by default), and
+seeded emails end in `@seed.repaused.test`.
+
+| Option             | Default     | Description                              |
+|--------------------|-------------|------------------------------------------|
+| `--users <n>`      | `50`        | Number of users                          |
+| `--graveyards <n>` | `30`        | Number of graveyards                     |
+| `--projects <n>`   | `300`       | Number of projects                       |
+| `--password <pw>`  | `secret123` | Password shared by every seeded account  |
+| `--admins <n>`     | `0`         | Make the first n users admins            |
+| `--reset`          |             | Remove previously seeded data first      |
+
+Examples:
+
+```bash
+npm run seed -- --users 100 --graveyards 40 --projects 600
+npm run seed -- --password secret123 --admins 1
+npm run seed:reset
+```
+
+`npm run seed:reset` removes all seeded data without creating new data.
+`--reset` only deletes accounts whose email ends in `@seed.repaused.test` plus
+the graveyards and projects they own. Real accounts and their data are not
+touched.
+
 ## Environment variables
 
 | Variable       | Required | Description                                      |
@@ -102,6 +137,7 @@ Tokens are valid for 24 hours (`expiresIn: 86400`). Requests without a valid tok
 |----------|-----------------------------|------|-----------------------------------------|
 | `POST`   | `/register`                 | No   | Create a user account                   |
 | `POST`   | `/login`                    | No   | Log in with nickname + password         |
+| `GET`    | `/me`                       | Yes  | Get the signed-in user                  |
 | `PATCH`  | `/update-profile`           | Yes  | Update your name, email, GitHub username|
 | `DELETE` | `/delete-account`           | Yes  | Soft-delete your account                |
 | `GET`    | `/check-nickname`           | No   | Is a nickname free?                     |
@@ -129,7 +165,36 @@ Login body and response:
 {
   "ok": true,
   "message": "Login successful",
-  "data": { "token": "eyJhbGciOiJIUzUxMiIs...", "expiresIn": 86400 }
+  "data": {
+    "token": "eyJhbGciOiJIUzUxMiIs...",
+    "expiresIn": 86400,
+    "user": {
+      "name": "Ada Lovelace",
+      "nickname": "ada",
+      "github_username": "ada-dev",
+      "email": "ada@example.com",
+      "admin": false
+    }
+  }
+}
+```
+
+Current user:
+
+```
+GET /api/auth/me
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "data": {
+    "name": "Ada Lovelace",
+    "nickname": "ada",
+    "github_username": "ada-dev",
+    "email": "ada@example.com",
+    "admin": false
+  }
 }
 ```
 
@@ -148,7 +213,7 @@ GET /api/auth/check-github-username?github_username=ada-dev
 
 | Method  | Path                 | Auth | Description                              |
 |---------|----------------------|------|------------------------------------------|
-| `GET`   | `/`                  | No   | List public graveyards (title, description)|
+| `GET`   | `/`                  | No   | List public graveyards (title, description, owner, project count)|
 | `GET`   | `/:id`               | No   | One public graveyard with its projects   |
 | `POST`  | `/`                  | Yes  | Create a graveyard                       |
 | `POST`  | `/:id/projects`      | Yes  | Add a project to your graveyard          |
@@ -160,6 +225,53 @@ Create/update graveyard body:
 { "title": "Old Scripts", "description": "Experiments that went nowhere." }
 ```
 
+Public graveyard listing accepts `filter` (title substring), `page` (default
+`1`), `limit` (default `12`, maximum `100`), `sort` (`created_at`, `title`, or
+`count`), and `order` (`asc` or `desc`). It returns the existing `data` array
+plus `pagination: { page, limit, total, hasMore }`. Counts include all projects
+in each graveyard, including resurrected projects.
+
+### Home — `/api/home`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/` | No | Featured projects for the public Home page |
+
+Response:
+
+```json
+{
+  "data": {
+    "featuredProjects": []
+  }
+}
+```
+
+Featured projects belong to public graveyards and are ordered by flowers, then
+creation date, newest first. At most three projects are returned.
+
+### Stats — `/api/stats`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/` | No | Aggregate public project and flower counts |
+
+Response:
+
+```json
+{
+  "data": {
+    "projects": 0,
+    "buried": 0,
+    "resurrected": 0,
+    "flowers": 0
+  }
+}
+```
+
+Counts include projects only when their parent graveyard is public. `buried`
+counts projects that are not resurrected; `projects` includes both categories.
+
 ### Projects — `/api/projects`
 
 | Method  | Path     | Auth | Description                          |
@@ -167,6 +279,23 @@ Create/update graveyard body:
 | `POST`  | `/`      | Yes  | Create a project (send `graveyard` id in body) |
 | `GET`   | `/:id`   | No   | View a project and its GitHub info   |
 | `PATCH` | `/:id`   | Yes  | Edit a project you own               |
+| `GET`   | `/`      | No   | List/search public projects          |
+
+Project listing accepts these optional query parameters:
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `filter` | — | Case-insensitive substring match against project name |
+| `resurrected` | — | Filter by `true` or `false` |
+| `page` | `1` | 1-based page number |
+| `limit` | `8` | Results per page, capped at `100` |
+| `sort` | `created_at` | `created_at`, `flowers`, or `name` |
+| `order` | `desc` | `asc` or `desc` |
+
+The list returns the existing `data` array plus `pagination: { page, limit,
+total, hasMore }`; limits default to `8` and are capped at `100`. List/search
+and project detail only expose projects in public graveyards. Invalid or
+unsupported query parameters return `400`.
 
 Create project body:
 
@@ -182,6 +311,7 @@ Create project body:
     "readme": "# Old CLI",
     "description": "Archived command-line tool",
     "stars": 42,
+    "commits": 128,
     "main_language": "JavaScript",
     "last_commit_date": "2023-01-01T00:00:00.000Z",
     "creation_date": "2022-01-01T00:00:00.000Z"
@@ -191,11 +321,32 @@ Create project body:
 
 All `github` fields are optional. They are stored exactly as sent; the backend never calls GitHub. Flat keys such as `github_stars` are also accepted.
 
+Project responses also include tombstone metadata, derived server-side:
+
+- `period` — built from the GitHub `creation_date` and `last_commit_date` (e.g. `"2022 — 2023"`).
+- `resurrected` — stored on the project (defaults to `false`).
+- `author` — `{ initials, handle }`, taken from the project's author user.
+- `flowers` — stored on the project (defaults to `0`).
+
+GitHub details (including `commits`, the number of commits) are included under `github`.
+
+Projects created without an `author` use the signed-in user as the author.
+
 ### Dashboard — `/api/dashboard`
 
 | Method | Path | Auth | Description                                      |
 |--------|------|------|--------------------------------------------------|
 | `GET`  | `/`  | Yes  | Your graveyards, each with its projects          |
+| `GET`  | `/graveyards` | Yes | Paginated graveyards you own |
+| `GET`  | `/projects` | Yes | Paginated projects in graveyards you own |
+
+The existing grouped `GET /api/dashboard` response remains unchanged. The two
+list endpoints accept `filter`, `page` (default `1`), `limit` (default `12`,
+maximum `100`), `sort`, and `order`. Project listing also accepts
+`resurrected=true|false`. Graveyard sorts are `created_at`, `title`, and `count`;
+project sorts are `created_at`, `flowers`, and `name`. Both return `{ data,
+pagination: { page, limit, total, hasMore } }`. Ownership is applied before
+filtering and pagination.
 
 ```json
 {
@@ -211,6 +362,10 @@ All `github` fields are optional. They are stored exactly as sent; the backend n
           "name": "Old CLI",
           "epitaph": "Killed by a better library.",
           "description": "A command-line tool from 2022.",
+          "period": "2022 — 2023",
+          "resurrected": false,
+          "author": { "initials": "AL", "handle": "ada" },
+          "flowers": 12,
           "github": { "repo_name": "old-cli", "stars": 42 }
         }
       ]
@@ -280,6 +435,8 @@ The token and generated ids are stored automatically as collection variables. Ed
 | Command     | Description              |
 |-------------|--------------------------|
 | `npm start` | Start the Express server |
+| `npm run seed` | Generate demo users, graveyards, and projects |
+| `npm run seed:reset` | Remove the data generated by the seed script |
 
 ## License
 

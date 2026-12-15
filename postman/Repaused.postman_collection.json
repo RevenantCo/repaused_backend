@@ -1,9 +1,47 @@
 {
   "info": {
     "name": "Repaused Backend",
-    "description": "End-to-end API collection for Repaused. Run folders in order: Health, Auth, Graveyards, Projects, Dashboard. Login and create requests automatically save token, graveyardId, and projectId into collection variables.",
+    "description": "Repaused API collection. Run in order: Health, Auth, Graveyards, Projects, Flowers & Prayers, Dashboard, Admin, Public. Login saves {{token}}; create graveyard/project/prayer save IDs. Paginated list endpoints accept filter/page/limit/sort/order (and resurrected for projects).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "nickname",
+      "value": "ada_lovelace"
+    },
+    {
+      "key": "githubUsername",
+      "value": "ada-lovelace"
+    },
+    {
+      "key": "email",
+      "value": "ada@example.com"
+    },
+    {
+      "key": "password",
+      "value": "password123"
+    },
+    {
+      "key": "graveyardId",
+      "value": ""
+    },
+    {
+      "key": "projectId",
+      "value": ""
+    },
+    {
+      "key": "prayerId",
+      "value": ""
+    }
+  ],
   "item": [
     {
       "name": "Health",
@@ -12,10 +50,15 @@
           "name": "Hello check",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/",
-              "host": ["{{baseUrl}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": []
             },
             "description": "Simple health check."
           },
@@ -30,24 +73,75 @@
           "name": "Register",
           "request": {
             "method": "POST",
-            "auth": { "type": "noauth" },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Ada Lovelace\",\n  \"nickname\": \"{{nickname}}\",\n  \"github_username\": \"{{githubUsername}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
-              "options": { "raw": { "language": "json" } }
+            "auth": {
+              "type": "noauth"
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             },
-            "description": "Creates a user. Expect 201. Run once, then use Login."
+            "description": "Creates a user. Expect 201. Run once, then use Login.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ada Lovelace\",\n  \"nickname\": \"{{nickname}}\",\n  \"github_username\": \"{{githubUsername}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         },
         {
           "name": "Login",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Logs in and stores JWT as {{token}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nickname\": \"{{nickname}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
           "event": [
             {
               "listen": "test",
@@ -61,22 +155,34 @@
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "Get me",
           "request": {
-            "method": "POST",
-            "auth": { "type": "noauth" },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"nickname\": \"{{nickname}}\",\n  \"password\": \"{{password}}\"\n}",
-              "options": { "raw": { "language": "json" } }
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
-              "raw": "{{baseUrl}}/api/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "login"]
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
             },
-            "description": "Logs in and stores the JWT as the collection variable 'token'. Protected requests use it automatically."
+            "description": "Returns the current logged-in user (safe fields)."
           },
           "response": []
         },
@@ -86,20 +192,41 @@
             "method": "PATCH",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
-            },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Ada Lovelace-Byron\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/update-profile",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "update-profile"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "update-profile"
+              ]
             },
-            "description": "Updates the logged-in user's own profile."
+            "description": "Updates profile fields. Send only fields you want to change.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ada L.\",\n  \"email\": \"ada+new@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         },
@@ -107,14 +234,27 @@
           "name": "Check nickname",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/api/auth/check-nickname?nickname={{nickname}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "check-nickname"],
-              "query": [{ "key": "nickname", "value": "{{nickname}}" }]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "check-nickname"
+              ],
+              "query": [
+                {
+                  "key": "nickname",
+                  "value": "{{nickname}}"
+                }
+              ]
             },
-            "description": "Public availability check. Expect 200 with available: false after registering."
+            "description": "Checks nickname availability (excludes deleted users)."
           },
           "response": []
         },
@@ -122,31 +262,56 @@
           "name": "Check GitHub username",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/api/auth/check-github-username?github_username={{githubUsername}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "check-github-username"],
-              "query": [{ "key": "github_username", "value": "{{githubUsername}}" }]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "check-github-username"
+              ],
+              "query": [
+                {
+                  "key": "github_username",
+                  "value": "{{githubUsername}}"
+                }
+              ]
             },
-            "description": "Public availability check. Expect 200 with available: false after registering."
+            "description": "Checks GitHub username availability (excludes deleted users)."
           },
           "response": []
         },
         {
-          "name": "Delete account",
+          "name": "Delete account (soft)",
           "request": {
             "method": "DELETE",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/delete-account",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "delete-account"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "delete-account"
+              ]
             },
-            "description": "Soft-deletes the logged-in account. Run this LAST in the Auth folder, then re-register to continue testing."
+            "description": "Soft-deletes the account (sets deleted_at). Login and /me will no longer work after this."
           },
           "response": []
         }
@@ -159,54 +324,87 @@
           "name": "List public graveyards",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
-            "url": {
-              "raw": "{{baseUrl}}/api/graveyards",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "graveyards"]
+            "auth": {
+              "type": "noauth"
             },
-            "description": "Public list of public graveyards."
+            "url": {
+              "raw": "{{baseUrl}}/api/graveyards?page=1&limit=12&sort=created_at&order=desc&filter=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "12"
+                },
+                {
+                  "key": "sort",
+                  "value": "created_at"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Public graveyards (active only). Supports pagination/filter/sort."
           },
           "response": []
         },
         {
           "name": "Create graveyard",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
-                  "var json = pm.response.json();",
-                  "pm.collectionVariables.set('graveyardId', json.data.id || json.data._id);"
-                ]
-              }
-            }
-          ],
           "request": {
             "method": "POST",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
-            },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Old Scripts\",\n  \"description\": \"Experiments that went nowhere.\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/graveyards",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "graveyards"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards"
+              ]
             },
-            "description": "Creates a graveyard owned by the logged-in user and saves its id."
+            "description": "Creates a graveyard owned by the logged-in user. Saves {{graveyardId}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"My Graveyard\",\n  \"description\": \"Projects I loved but paused.\",\n  \"is_public\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "response": []
-        },
-        {
-          "name": "Add project to graveyard",
+          "response": [],
           "event": [
             {
               "listen": "test",
@@ -215,43 +413,32 @@
                 "exec": [
                   "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
                   "var json = pm.response.json();",
-                  "pm.collectionVariables.set('projectId', json.data.id || json.data._id);"
+                  "var id = json.data && json.data.id; if (id) pm.collectionVariables.set('graveyardId', id);",
+                  "pm.test('graveyardId saved', function () { pm.expect(pm.collectionVariables.get('graveyardId')).to.not.eql(''); });"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "POST",
-            "auth": {
-              "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
-            },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Old CLI\",\n  \"epitaph\": \"Killed by a better library.\",\n  \"description\": \"A command-line tool from 2022.\",\n  \"github\": {\n    \"repository_url\": \"https://github.com/example/old-cli\",\n    \"repo_name\": \"old-cli\",\n    \"readme\": \"# Old CLI\",\n    \"description\": \"Archived command-line tool\",\n    \"stars\": 42,\n    \"main_language\": \"JavaScript\",\n    \"last_commit_date\": \"2023-01-01T00:00:00.000Z\",\n    \"creation_date\": \"2022-01-01T00:00:00.000Z\"\n  }\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/graveyards/{{graveyardId}}/projects",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "graveyards", "{{graveyardId}}", "projects"]
-            },
-            "description": "Adds a project to your own graveyard and saves its id."
-          },
-          "response": []
+          ]
         },
         {
-          "name": "Get graveyard with projects",
+          "name": "Get graveyard by id",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/api/graveyards/{{graveyardId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "graveyards", "{{graveyardId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards",
+                "{{graveyardId}}"
+              ]
             },
-            "description": "Public detail view of one graveyard and its projects."
+            "description": "Public graveyard detail with visible (non-hidden/archived) projects."
           },
           "response": []
         },
@@ -261,20 +448,41 @@
             "method": "PATCH",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
-            },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Renamed Graveyard\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/graveyards/{{graveyardId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "graveyards", "{{graveyardId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards",
+                "{{graveyardId}}"
+              ]
             },
-            "description": "Owner-only edit. Expect 200."
+            "description": "Owner-only. Send only fields to change.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"My Graveyard (updated)\",\n  \"is_public\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }
@@ -284,7 +492,96 @@
       "name": "Projects",
       "item": [
         {
-          "name": "Create project (top-level route)",
+          "name": "List public projects",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/projects?page=1&limit=8&sort=created_at&order=desc&filter=&resurrected=false",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "8"
+                },
+                {
+                  "key": "sort",
+                  "value": "created_at"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                },
+                {
+                  "key": "resurrected",
+                  "value": "false"
+                }
+              ]
+            },
+            "description": "Public visible projects across public graveyards. Supports filter/page/limit/sort/order/resurrected."
+          },
+          "response": []
+        },
+        {
+          "name": "Create project (manual)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/graveyards/{{graveyardId}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards",
+                "{{graveyardId}}",
+                "projects"
+              ]
+            },
+            "description": "Creates a project in your graveyard. Saves {{projectId}}. author/resurrected/flowers are server-managed.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Old Project\",\n  \"epitaph\": \"It worked on my machine.\",\n  \"description\": \"A paused side project.\",\n  \"github\": {\n    \"repository_url\": \"https://github.com/octocat/Hello-World\",\n    \"repo_name\": \"Hello-World\",\n    \"stars\": 42,\n    \"main_language\": \"JavaScript\"\n  },\n  \"resurrection_enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
           "event": [
             {
               "listen": "test",
@@ -293,43 +590,91 @@
                 "exec": [
                   "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
                   "var json = pm.response.json();",
-                  "pm.collectionVariables.set('projectId', json.data.id || json.data._id);"
+                  "var id = json.data && json.data.id; if (id) pm.collectionVariables.set('projectId', id);",
+                  "pm.test('projectId saved', function () { pm.expect(pm.collectionVariables.get('projectId')).to.not.eql(''); });"
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "Import project from GitHub",
           "request": {
             "method": "POST",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/graveyards/{{graveyardId}}/projects/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "graveyards",
+                "{{graveyardId}}",
+                "projects",
+                "import"
+              ]
+            },
+            "description": "Imports a public GitHub repo into the graveyard (fetches repo/readme/last commit). Saves {{projectId}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"graveyard\": \"{{graveyardId}}\",\n  \"name\": \"Forgotten Script\",\n  \"epitaph\": \"Never finished.\",\n  \"description\": \"A short-lived experiment.\",\n  \"github\": {\n    \"repo_name\": \"forgotten-script\",\n    \"stars\": 7,\n    \"main_language\": \"Python\"\n  }\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/projects",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "projects"]
-            },
-            "description": "Alternative create route: graveyard id goes in the body."
+              "raw": "{\n  \"repo_url\": \"https://github.com/octocat/Hello-World\",\n  \"epitaph\": \"Gone but not forgotten\",\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "var json = pm.response.json();",
+                  "var id = json.data && json.data.id; if (id) pm.collectionVariables.set('projectId', id);"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Get project details",
+          "name": "Get project by id",
           "request": {
             "method": "GET",
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "url": {
               "raw": "{{baseUrl}}/api/projects/{{projectId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "projects", "{{projectId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "{{projectId}}"
+              ]
             },
-            "description": "Public detail view including GitHub info."
+            "description": "Public project detail (hidden/archived or non-public graveyard => 404)."
           },
           "response": []
         },
@@ -339,20 +684,214 @@
             "method": "PATCH",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
-            },
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Forgotten Script (renamed)\",\n  \"github\": {\n    \"stars\": 8\n  }\n}",
-              "options": { "raw": { "language": "json" } }
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/projects/{{projectId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "projects", "{{projectId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "{{projectId}}"
+              ]
             },
-            "description": "Owner-only edit. Partial GitHub updates keep the other GitHub fields."
+            "description": "Owner-only. Send only fields to change. author/resurrected/flowers cannot be set by client.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"epitaph\": \"Still missed.\",\n  \"description\": \"Updated description.\",\n  \"resurrection_enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Give flower",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/{{projectId}}/flowers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "{{projectId}}",
+                "flowers"
+              ]
+            },
+            "description": "Idempotent: first time 201, repeat 200 with already_given=true.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "My flowered projects",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/me/flowers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "me",
+                "flowers"
+              ]
+            },
+            "description": "Projects the logged-in user gave flowers to (visible only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Create prayer (resurrection request)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/{{projectId}}/prayers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "{{projectId}}",
+                "prayers"
+              ]
+            },
+            "description": "Creates a pending prayer for a resurrection-enabled project. Saves {{prayerId}}.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"I would love to help resurrect this.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var id = json.data && json.data.id; if (id) pm.collectionVariables.set('prayerId', id);",
+                  "pm.test('prayerId saved when created', function () { if (pm.response.code===201) pm.expect(pm.collectionVariables.get('prayerId')).to.not.eql(''); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Prayers",
+      "item": [
+        {
+          "name": "Decide prayer (owner)",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/prayers/{{prayerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "prayers",
+                "{{prayerId}}"
+              ]
+            },
+            "description": "Project owner accepts/rejects a pending prayer. action: accepted|rejected.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"accepted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }
@@ -362,33 +901,261 @@
       "name": "Dashboard",
       "item": [
         {
-          "name": "My graveyards and projects",
+          "name": "Get dashboard",
           "request": {
             "method": "GET",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/dashboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "dashboard"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ]
             },
-            "description": "Returns only the logged-in user's graveyards with their projects."
+            "description": "Owner dashboard: graveyards+projects, incoming_prayers, flowered_projects (with moderation/flower counts)."
+          },
+          "response": []
+        },
+        {
+          "name": "List my dashboard projects",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard/projects?page=1&limit=12&sort=created_at&order=desc&filter=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard",
+                "projects"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "12"
+                },
+                {
+                  "key": "sort",
+                  "value": "created_at"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Paginated owner projects. Supports filter/page/limit/sort/order/resurrected."
+          },
+          "response": []
+        },
+        {
+          "name": "List my dashboard graveyards",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard/graveyards?page=1&limit=12&sort=created_at&order=desc&filter=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard",
+                "graveyards"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "12"
+                },
+                {
+                  "key": "sort",
+                  "value": "created_at"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "key": "filter",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "Paginated owner graveyards with project count (excludes hidden/archived from count)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Public",
+      "item": [
+        {
+          "name": "Home",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/home",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "home"
+              ]
+            },
+            "description": "Featured projects (public, visible, sorted by real flower count)."
+          },
+          "response": []
+        },
+        {
+          "name": "Stats",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stats"
+              ]
+            },
+            "description": "Public stats (projects/buried/resurrected/flowers) excluding hidden/archived."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "List users (admin)",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users"
+              ]
+            },
+            "description": "Admin-only. Lists active users (safe fields)."
+          },
+          "response": []
+        },
+        {
+          "name": "Moderate target (admin)",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/moderate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "moderate"
+              ]
+            },
+            "description": "Admin-only. Hides/archives a graveyard or project (soft moderation).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target_type\": \"project\",\n  \"target_id\": \"{{projectId}}\",\n  \"action\": \"hidden\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }
       ]
     }
-  ],
-  "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3000" },
-    { "key": "token", "value": "" },
-    { "key": "nickname", "value": "ada" },
-    { "key": "githubUsername", "value": "ada-dev" },
-    { "key": "email", "value": "ada@example.com" },
-    { "key": "password", "value": "secret123" },
-    { "key": "graveyardId", "value": "" },
-    { "key": "projectId", "value": "" }
   ]
 }

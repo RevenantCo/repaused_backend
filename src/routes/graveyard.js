@@ -9,6 +9,7 @@ router.get('/:id', controller.getGraveyardById);
 
 router.post('/', requireAuth, controller.createGraveyard);
 router.post('/:id/projects', requireAuth, projectController.createProject);
+router.post('/:id/projects/import', requireAuth, projectController.importProject)
 router.patch('/:id', requireAuth, controller.updateGraveyard);
 
 

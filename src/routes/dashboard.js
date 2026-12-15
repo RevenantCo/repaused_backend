@@ -5,6 +5,8 @@ const { requireAuth } = require('../middleware/auth')
 
 
 
+router.get('/projects', requireAuth, controller.getDashboardProjects);
+router.get('/graveyards', requireAuth, controller.getDashboardGraveyards);
 router.get('/', requireAuth, controller.getDashboard);
 
 
