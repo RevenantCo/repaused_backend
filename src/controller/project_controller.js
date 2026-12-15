@@ -1,10 +1,17 @@
 const mongoose = require('mongoose');
 const Project = require('../model/project');
 const Graveyard = require('../model/graveyard');
-const { createProjectValidation, updateProjectValidation } = require('../utils/validator');
+const Flower = require('../model/flower');
+const { createProjectValidation, updateProjectValidation, importProjectValidation } = require('../utils/validator');
 const { getRequester, getOwnedProject } = require('../utils/project_access');
+const { parseRepositoryUrl, fetchRepo, fetchReadme, fetchLastCommitDate } = require('../utils/github');
 const { projectView } = require('../utils/project_metadata');
 const { escapeRegex, paginationFor, parseListQuery } = require('../utils/list_query');
+
+const PUBLIC_GRAVEYARD_FILTER = {
+    is_public: true,
+    'moderation.status': { $nin: ['hidden', 'archived'] },
+};
 
 // Adds a new abandoned project inside one of the logged-in user's graveyards.
 // The GitHub details are typed in by the owner; nothing is fetched from GitHub.
@@ -124,19 +131,36 @@ async function getProject(req, res, next) {
         }
 
         const project = await Project
-            .findOne({ _id: id })
-            .select('graveyard name epitaph description github author resurrected flowers')
+            .findById(id)
+            .select('name epitaph description github author resurrected flowers moderation graveyard resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
 
-        if (!project || !await Graveyard.exists({ _id: project.graveyard, is_public: true })) {
+        if (!project || ['hidden', 'archived'].includes(project.moderation?.status)) {
             return res.status(404).json({
                 error: { message: 'Project not found', status: 404 },
             });
         }
 
+        const graveyard = await Graveyard.findById(project.graveyard)
+            .select('is_public moderation')
+            .lean();
+
+        if (!graveyard || !graveyard.is_public || ['hidden', 'archived'].includes(graveyard.moderation?.status)) {
+            return res.status(404).json({
+                error: { message: 'Project not found', status: 404 },
+            });
+        }
+
+        const flower_count = await Flower.countDocuments({ project: id });
+
         return res.status(200).json({
-            data: projectView(project),
+            data: {
+                ...projectView(project),
+                flowers: flower_count,
+                flower_count,
+                resurrection_enabled: !!project.resurrection_enabled,
+            },
         });
     } catch (error) {
         return next(error);
@@ -161,9 +185,12 @@ async function getProjects(req, res, next) {
             });
         }
 
-        const graveyards = await Graveyard.find({ is_public: true }).select('_id').lean();
+        const graveyards = await Graveyard.find({ ...PUBLIC_GRAVEYARD_FILTER }).select('_id').lean();
         const publicGraveyardIds = graveyards.map((graveyard) => graveyard._id);
-        const query = { graveyard: { $in: publicGraveyardIds } };
+        const query = {
+            graveyard: { $in: publicGraveyardIds },
+            'moderation.status': { $nin: ['hidden', 'archived'] },
+        };
 
         if (options.filter) {
             query.name = { $regex: escapeRegex(options.filter), $options: 'i' };
@@ -179,7 +206,7 @@ async function getProjects(req, res, next) {
         const [projects, total] = await Promise.all([
             Project
                 .find(query)
-                .select('name epitaph description github author resurrected flowers')
+                .select('name epitaph description github author resurrected flowers resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sortOrder)
                 .skip(options.skip)
@@ -188,14 +215,204 @@ async function getProjects(req, res, next) {
             Project.countDocuments(query),
         ]);
 
+        const ids = projects.map(p => p._id);
+        const counts = ids.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: ids } } },
+                { $group: { _id: '$project', count: { $sum: 1 } } },
+            ])
+            : [];
+        const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
+
         return res.status(200).json({
-            data: projects.map(projectView),
+            data: projects.map(p => ({
+                ...projectView(p),
+                flowers: countById.get(p._id.toString()) || 0,
+                flower_count: countById.get(p._id.toString()) || 0,
+                resurrection_enabled: !!p.resurrection_enabled,
+            })),
             pagination: paginationFor({ page: options.page, limit: options.limit, total }),
         });
     } catch (error) {
-        
         return next(error);
     }
 }
 
-module.exports = { createProject, updateProject, getProject, getProjects };
+async function importProject(req, res, next) {
+    try {
+        const result = importProjectValidation(req.body);
+        if (!result.ok) return res.status(400).json({
+            error: { message: 'Validation failed', fields: result.fields, status: 400 },
+        });
+
+        const user = await getRequester(req);
+        if (!user) return res.status(401).json({
+            error: { message: 'Unauthorized', status: 401 },
+        });
+
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) return res.status(404).json({ 
+            error: { message: 'ID not found', status: 404 }, 
+        });
+        const graveyard = await Graveyard.findOne({ _id: id, owner: user._id });
+        if (!graveyard) return res.status(404).json({
+            error: { message: 'Graveyard not found', status: 404 },
+        });
+
+        const parsed = parseRepositoryUrl(result.data.repo_url);
+        if (!parsed) {
+            return res.status(400).json({
+                error: { message: 'Validation failed', fields: { repo_url: 'Must be a valid public GitHub repository URL' }, status: 400 },
+            });
+        }
+
+        let repo, readme, lastCommit;
+
+        try {
+            repo = await fetchRepo(parsed.owner, parsed.repo);
+            readme = await fetchReadme(parsed.owner, parsed.repo);
+            lastCommit = await fetchLastCommitDate(parsed.owner, parsed.repo);
+        } catch (error) {
+            return res.status(error.status || 502).json({
+                error: { message: 'Could not import this repository from GitHub', status: error.status || 502 },
+            });
+        }
+        const description =
+            result.data.description ||
+            repo.description ||
+            (readme ? readme.slice(0, 200) : 'Imported from GitHub');
+
+        const project = await Project.create({
+            graveyard: id,
+            name: repo.name,
+            epitaph: result.data.epitaph || repo.description?.slice(0, 120) || 'Imported from GitHub',
+            description,
+            author: user._id,
+            github: {
+                repository_url: parsed.url,
+                repo_name: repo.name,
+                readme,
+                description: repo.description || '',
+                stars: repo.stargazers_count ?? 0,
+                main_language: repo.language || '',
+                last_commit_date: lastCommit ? new Date(lastCommit) : null,
+                creation_date: repo.created_at ? new Date(repo.created_at) : null,
+            },
+        });
+
+        return res.status(201).json({
+            message: "Project imported successfully",
+            data: project,
+        });
+
+    } catch (error) {
+        return next(error);
+
+    }
+}
+
+// Records one flower from the logged-in user for a visible project.
+// If they already gave one, returns the current state without adding another row.
+async function giveFlower(req, res, next) {
+    try {
+        const user = await getRequester(req);
+        if (!user) {
+            return res.status(401).json({ error: { message: 'Unauthorized', status: 401 } });
+        }
+
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const project = await Project.findById(id).select('_id graveyard moderation').lean();
+        if (!project || ['hidden', 'archived'].includes(project.moderation?.status)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const graveyard = await Graveyard.findById(project.graveyard)
+            .select('is_public moderation')
+            .lean();
+        if (!graveyard || !graveyard.is_public || ['hidden', 'archived'].includes(graveyard.moderation?.status)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        let alreadyGiven = false;
+        try {
+            await Flower.create({ user: user._id, project: id });
+        } catch (error) {
+            if (error && error.code === 11000) {
+                alreadyGiven = true;
+            } else {
+                throw error;
+            }
+        }
+
+        const flower_count = await Flower.countDocuments({ project: id });
+
+        return res.status(alreadyGiven ? 200 : 201).json({
+            data: {
+                project_id: id,
+                flowered: true,
+                already_given: alreadyGiven,
+                flower_count,
+            },
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+// Returns the projects this logged-in user gave flowers to, for "my interests" cards.
+async function getMyFloweredProjects(req, res, next) {
+    try {
+        const user = await getRequester(req);
+        if (!user) {
+            return res.status(401).json({ error: { message: 'Unauthorized', status: 401 } });
+        }
+
+        const flowers = await Flower.find({ user: user._id })
+            .select('project created_at')
+            .sort({ created_at: -1 })
+            .lean();
+
+        if (flowers.length === 0) {
+            return res.status(200).json({ data: [] });
+        }
+
+        const projectIds = flowers.map(f => f.project);
+        const projects = await Project.find({ _id: { $in: projectIds } })
+            .select('_id name epitaph graveyard moderation resurrection_enabled')
+            .lean();
+
+        const visible = projects.filter(p => !['hidden', 'archived'].includes(p.moderation?.status));
+        const visibleIds = visible.map(p => p._id);
+
+        const counts = visibleIds.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: visibleIds } } },
+                { $group: { _id: '$project', count: { $sum: 1 } } },
+            ])
+            : [];
+        const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
+
+        const projectById = new Map(visible.map(p => [p._id.toString(), p]));
+        const data = flowers
+            .map(f => projectById.get(f.project.toString()))
+            .filter(Boolean)
+            .map(p => ({
+                id: p._id,
+                name: p.name,
+                epitaph: p.epitaph,
+                graveyard: p.graveyard,
+                flower_count: countById.get(p._id.toString()) || 0,
+                resurrection_enabled: !!p.resurrection_enabled,
+            }));
+
+        return res.status(200).json({ data });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+module.exports = { createProject, updateProject, getProject, importProject, giveFlower, getMyFloweredProjects, getProjects };

@@ -3,8 +3,14 @@ const { createGraveyardValidation, updateGraveyardValidation } = require('../uti
 const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
 const User = require('../model/user');
+const Flower = require('../model/flower');
 const { projectView } = require('../utils/project_metadata');
 const { escapeRegex, paginationFor, parseListQuery } = require('../utils/list_query');
+
+const PUBLIC_GRAVEYARD_FILTER = {
+    is_public: true,
+    'moderation.status': { $nin: ['hidden', 'archived'] },
+};
 
 // Two-letter avatar text for a graveyard owner, derived from their name.
 function initialsFor(name, nickname) {
@@ -34,7 +40,7 @@ async function getGraveyards(req, res, next) {
             });
         }
 
-        const query = { is_public: true };
+        const query = { ...PUBLIC_GRAVEYARD_FILTER };
         if (options.filter) {
             query.title = { $regex: escapeRegex(options.filter), $options: 'i' };
         }
@@ -121,7 +127,7 @@ async function getGraveyardById(req, res, next) {
         }
 
         const graveyard = await Graveyard
-            .findOne({ _id: id, is_public: true })
+            .findOne({ _id: id, ...PUBLIC_GRAVEYARD_FILTER })
             .select('title description')
             .lean();
 
@@ -135,16 +141,31 @@ async function getGraveyardById(req, res, next) {
 
 
         const projects = await Project
-            .find({ graveyard: id })
-            .select('_id name epitaph description github author resurrected flowers')
+            .find({ graveyard: id, 'moderation.status': { $nin: ['hidden', 'archived'] } })
+            .select('_id name epitaph description github author resurrected flowers resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
+
+        const projectIds = projects.map(p => p._id);
+        const counts = projectIds.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: projectIds } } },
+                { $group: { _id: '$project', count: { $sum: 1 } } },
+            ])
+            : [];
+        const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
+
         return res.status(200).json({
             message: "Graveyards details fetched successfully",
             data: {
                 title: graveyard.title,
                 description: graveyard.description,
-                projects: projects.map(projectView),
+                projects: projects.map(proj => ({
+                    ...projectView(proj),
+                    flowers: countById.get(proj._id.toString()) || 0,
+                    flower_count: countById.get(proj._id.toString()) || 0,
+                    resurrection_enabled: !!proj.resurrection_enabled,
+                })),
             },
         });
     } catch (error) {

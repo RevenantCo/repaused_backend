@@ -1,12 +1,15 @@
 const { getRequester } = require('../utils/project_access');
 const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
+const Flower = require('../model/flower');
+const ResurrectionRequest = require('../model/resurrection_request');
+const User = require('../model/user');
 const { projectView } = require('../utils/project_metadata');
 const { escapeRegex, paginationFor, parseListQuery } = require('../utils/list_query');
 
-
-// Builds the dashboard data: the logged-in user's graveyards with each one's projects.
-// It only reads records owned by that user, so nobody else's work is included.
+// Builds the dashboard data in three separate sections:
+// the user's own graveyards/projects, incoming prayers for their projects,
+// and projects they gave flowers to.
 async function getDashboard(req, res, next) {
     try {
         const user = await getRequester(req);
@@ -18,33 +21,135 @@ async function getDashboard(req, res, next) {
 
         const graveyards = await Graveyard
             .find({ owner: user._id })
-            .select('_id title description is_public')
+            .select('_id title description is_public moderation')
             .sort({ created_at: -1 })
             .lean();
 
-        const ids = graveyards.map(g => g._id);
+        const graveyardIds = graveyards.map(g => g._id);
 
         const projects = await Project
-            .find({ graveyard: { $in: ids } })
-            .select('_id graveyard name epitaph description github author resurrected flowers')
+            .find({ graveyard: { $in: graveyardIds } })
+            .select('_id graveyard name epitaph description github author resurrected flowers moderation resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
 
-        const byGraveyard = new Map(ids.map(id => [id.toString(), []]));
+        const projectIds = projects.map(p => p._id);
+        const counts = projectIds.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: projectIds } } },
+                { $group: { _id: '$project', count: { $sum: 1 } } },
+            ])
+            : [];
+        const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
+
+        const byGraveyard = new Map(graveyardIds.map(id => [id.toString(), []]));
 
         for (const project of projects) {
             const key = project.graveyard.toString();
-            byGraveyard.get(key)?.push(projectView(project));
+            byGraveyard.get(key)?.push({
+                ...projectView(project),
+                moderation: project.moderation || { status: 'active', moderated_at: null },
+                resurrection_enabled: !!project.resurrection_enabled,
+                flowers: countById.get(project._id.toString()) || 0,
+                flower_count: countById.get(project._id.toString()) || 0,
+            });
+        }
+
+        const graveyardItems = graveyards.map(g => ({
+            id: g._id,
+            title: g.title,
+            description: g.description,
+            is_public: g.is_public,
+            moderation: g.moderation || { status: 'active', moderated_at: null },
+            projects: byGraveyard.get(g._id.toString()),
+        }));
+
+        const prayers = await ResurrectionRequest.find({ owner: user._id })
+            .select('_id project requester message status created_at')
+            .sort({ created_at: -1 })
+            .lean();
+
+        const prayerProjectIds = [...new Set(prayers.map(p => p.project.toString()))];
+        const requesterIds = [...new Set(prayers.map(p => p.requester.toString()))];
+
+        const [prayerProjects, requesters] = await Promise.all([
+            prayerProjectIds.length
+                ? Project.find({ _id: { $in: prayerProjectIds } }).select('_id name').lean()
+                : [],
+            requesterIds.length
+                ? User.find({ _id: { $in: requesterIds } }).select('_id nickname').setOptions({ includeDeleted: true }).lean()
+                : [],
+        ]);
+
+        const projectNameById = new Map(prayerProjects.map(p => [p._id.toString(), p.name]));
+        const nicknameById = new Map(requesters.map(u => [u._id.toString(), u.nickname]));
+
+        const prayerItems = prayers.map(p => ({
+            id: p._id,
+            project: {
+                id: p.project,
+                name: projectNameById.get(p.project.toString()) || null,
+            },
+            requester: {
+                nickname: nicknameById.get(p.requester.toString()) || null,
+            },
+            message: p.message || '',
+            status: p.status,
+            created_at: p.created_at,
+        }));
+
+        const flowers = await Flower.find({ user: user._id })
+            .select('project created_at')
+            .sort({ created_at: -1 })
+            .lean();
+
+        let floweredItems = [];
+        if (flowers.length > 0) {
+            const floweredProjectIds = flowers.map(f => f.project);
+            const floweredProjects = await Project.find({ _id: { $in: floweredProjectIds } })
+                .select('_id name epitaph graveyard moderation resurrection_enabled')
+                .lean();
+
+            const visible = floweredProjects.filter(p => !['hidden', 'archived'].includes(p.moderation?.status));
+            const visibleIds = visible.map(p => p._id);
+
+            const flowerCounts = visibleIds.length
+                ? await Flower.aggregate([
+                    { $match: { project: { $in: visibleIds } } },
+                    { $group: { _id: '$project', count: { $sum: 1 } } },
+                ])
+                : [];
+            const flowerCountById = new Map(flowerCounts.map(c => [c._id.toString(), c.count]));
+            const projectById = new Map(visible.map(p => [p._id.toString(), p]));
+
+            floweredItems = flowers
+                .map(f => projectById.get(f.project.toString()))
+                .filter(Boolean)
+                .map(p => ({
+                    id: p._id,
+                    name: p.name,
+                    epitaph: p.epitaph,
+                    graveyard: p.graveyard,
+                    flower_count: flowerCountById.get(p._id.toString()) || 0,
+                    resurrection_enabled: !!p.resurrection_enabled,
+                }));
         }
 
         return res.status(200).json({
-            data: graveyards.map(g => ({
-                id: g._id,
-                title: g.title,
-                description: g.description,
-                is_public: g.is_public,
-                projects: byGraveyard.get(g._id.toString()),
-            })),
+            data: {
+                graveyards: {
+                    count: graveyardItems.length,
+                    items: graveyardItems,
+                },
+                incoming_prayers: {
+                    count: prayerItems.length,
+                    items: prayerItems,
+                },
+                flowered_projects: {
+                    count: floweredItems.length,
+                    items: floweredItems,
+                },
+            },
         });
     } catch (error) {
         return next(error);
@@ -88,7 +193,7 @@ async function getDashboardProjects(req, res, next) {
 
         const [projects, total] = await Promise.all([
             Project.find(query)
-                .select('graveyard name epitaph description github author resurrected flowers')
+                .select('graveyard name epitaph description github author resurrected flowers moderation resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sort)
                 .skip(options.skip)
@@ -97,9 +202,22 @@ async function getDashboardProjects(req, res, next) {
             Project.countDocuments(query),
         ]);
 
+        const ids = projects.map(p => p._id);
+        const counts = ids.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: ids } } },
+                { $group: { _id: '$project', count: { $sum: 1 } } },
+            ])
+            : [];
+        const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
+
         return res.status(200).json({
             data: projects.map((project) => ({
                 ...projectView(project),
+                flowers: countById.get(project._id.toString()) || 0,
+                flower_count: countById.get(project._id.toString()) || 0,
+                moderation: project.moderation || { status: 'active', moderated_at: null },
+                resurrection_enabled: !!project.resurrection_enabled,
                 graveyard: {
                     id: project.graveyard,
                     title: graveyardsById.get(project.graveyard.toString())?.title,

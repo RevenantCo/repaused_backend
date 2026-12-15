@@ -273,6 +273,10 @@ function createProjectValidation(body) {
             data.flowers = body.flowers;
         }
     }
+    if (body.resurrection_enabled !== undefined) {
+        if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
+        else data.resurrection_enabled = body.resurrection_enabled;
+    }
 
     const github = validateGithub(extractGithub(body), fields);
     if (Object.keys(github).length) data.github = github;
@@ -313,6 +317,10 @@ function updateProjectValidation(body) {
             data.flowers = body.flowers;
         }
     }
+    if (body.resurrection_enabled !== undefined) {
+        if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
+        else data.resurrection_enabled = body.resurrection_enabled;
+    }
 
     const github = validateGithub(extractGithub(body), fields);
     if (Object.keys(github).length) data.github = github;
@@ -324,12 +332,65 @@ function updateProjectValidation(body) {
     return { ok: true, data };
 }
 
+function importProjectValidation(body) {
+    const { parseRepositoryUrl } = require('./github');
+    const fields = {};
+    const repo_url = typeof body.repo_url === 'string' ? body.repo_url.trim() : '';
+    const data = {};
+
+    if (!repo_url) {
+        fields.repo_url = 'Repository URL is required';
+    } else if (!parseRepositoryUrl(repo_url)) {
+        fields.repo_url = 'Must be a valid public GitHub repository URL';
+    } else {
+        data.repo_url = repo_url;
+    }
+
+    // optional overrides so required model fields can be sane
+    if (body.epitaph !== undefined) data.epitaph = String(body.epitaph).trim();
+    if (body.description !== undefined) data.description = String(body.description).trim();
+
+    if (Object.keys(fields).length) return { ok: false, fields };
+    return { ok: true, data };
+}
+
+function createPrayerValidation(body) {
+    const data = { message: '' };
+
+    if (body.message !== undefined) {
+        if (typeof body.message !== 'string') {
+            return { ok: false, fields: { message: 'Message must be a string' } };
+        }
+        const message = body.message.trim();
+        if (message.length > 500) {
+            return { ok: false, fields: { message: 'Message must be 500 characters or less' } };
+        }
+        data.message = message;
+    }
+
+    return { ok: true, data };
+}
+
+function decidePrayerValidation(body) {
+    const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+    const allowed = ['accepted', 'rejected'];
+
+    if (!allowed.includes(action)) {
+        return { ok: false, fields: { action: 'action must be accepted or rejected' } };
+    }
+
+    return { ok: true, data: { action } };
+}
+
 module.exports = {
     registerValidation,
     loginValidation,
-    updateProfileValidation, 
+    updateProfileValidation,
     createGraveyardValidation,
     updateGraveyardValidation,
     createProjectValidation,
     updateProjectValidation,
+    importProjectValidation,
+    createPrayerValidation,
+    decidePrayerValidation,
 }

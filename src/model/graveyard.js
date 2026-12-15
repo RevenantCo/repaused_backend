@@ -23,6 +23,14 @@ const GraveyardSchema = new Schema({
         type: Boolean,
         default: true,
     },
+    moderation: {
+        status: {
+            type: String,
+            enum: ['active', 'hidden', 'archived'],
+            default: 'active',
+        },
+        moderated_at: { type: Date, default: null },
+    },
 
 }, {
     collection: 'graveyards',

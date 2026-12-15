@@ -38,13 +38,25 @@ const ProjectSchema = new Schema({
     github: {
         repository_url: { type: String, trim: true },
         repo_name: { type: String, trim: true },
-        readme: { type: String, trim: true },  
+        readme: { type: String, trim: true },
         description: { type: String, trim: true },
         stars: { type: Number, min: 0 },
         commits: { type: Number, min: 0 },
         main_language: { type: String, trim: true },
         last_commit_date: { type: Date },
         creation_date: { type: Date },
+    },
+    moderation: {
+        status: {
+            type: String,
+            enum: ['active', 'hidden', 'archived'],
+            default: 'active',
+        },
+        moderated_at: { type: Date, default: null },
+    },
+    resurrection_enabled: {
+        type: Boolean,
+        default: false,
     },
 }, {
     collection: 'projects',
