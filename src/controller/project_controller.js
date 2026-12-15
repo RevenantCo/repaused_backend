@@ -45,20 +45,16 @@ async function createProject(req, res, next) {
             });
         }
 
-        if (!result.data.author) {
-            result.data.author = user._id;
-        }
-
-        const project = await Project.create({ ...result.data, graveyard: id });
+        const project = await Project.create({ ...result.data, graveyard: id, author: user._id });
 
         const saved = await Project.findById(project._id)
-            .select('name epitaph description github author resurrected flowers')
+            .select('name epitaph description github author resurrected resurrection_enabled moderation')
             .populate('author', 'name nickname')
             .lean();
 
         return res.status(201).json({
             message: 'Project created successfully',
-            data: projectView(saved),
+            data: projectView(saved, { flowerCount: 0 }),
         });
     } catch (error) {
         return next(error);
@@ -106,13 +102,13 @@ async function updateProject(req, res, next) {
         await project.save();
 
         const saved = await Project.findById(id)
-            .select('name epitaph description github author resurrected flowers')
+            .select('name epitaph description github author resurrected resurrection_enabled moderation')
             .populate('author', 'name nickname')
             .lean();
 
         return res.status(200).json({
             message: 'Project updated successfully',
-            data: projectView(saved),
+            data: { ...projectView(saved, { flowerCount: await Flower.countDocuments({ project: id }) }), moderation: saved.moderation || { status: 'active', moderated_at: null } },
         });
     } catch (error) {
         return next(error);
@@ -156,10 +152,9 @@ async function getProject(req, res, next) {
 
         return res.status(200).json({
             data: {
-                ...projectView(project),
-                flowers: flower_count,
-                flower_count,
-                resurrection_enabled: !!project.resurrection_enabled,
+                ...projectView(project, { flowerCount: flower_count }),
+                moderation: project.moderation || { status: 'active', moderated_at: null },
+                graveyard: project.graveyard,
             },
         });
     } catch (error) {
@@ -197,16 +192,55 @@ async function getProjects(req, res, next) {
         }
         if (resurrected !== undefined) query.resurrected = resurrected === 'true';
 
-        const sortOrder = options.sort === 'flowers'
-            ? { flowers: options.direction, created_at: -1, _id: -1 }
-            : options.sort === 'name'
-                ? { name: options.direction, _id: options.direction }
-                : { created_at: options.direction, _id: options.direction };
+
+        const sortOrder = options.sort === 'name'
+            ? { name: options.direction, _id: options.direction }
+            : { created_at: options.direction, _id: options.direction };
+
+        if (options.sort === 'flowers') {
+            const [projects, total] = await Promise.all([
+                Project.aggregate([
+                    { $match: query },
+                    {
+                        $lookup: {
+                            from: Flower.collection.name,
+                            let: { projectId: '$_id' },
+                            pipeline: [
+                                { $match: { $expr: { $eq: ['$project', '$$projectId'] } } },
+                                { $count: 'count' },
+                            ],
+                            as: 'flowerDocs',
+                        },
+                    },
+                    { $addFields: { flower_count: { $ifNull: [{ $arrayElemAt: ['$flowerDocs.count', 0] }, 0] } } },
+                    { $sort: { flower_count: options.direction, created_at: -1, _id: -1 } },
+                    { $skip: options.skip },
+                    { $limit: options.limit },
+                    {
+                        $lookup: {
+                            from: require('../model/user').collection.name,
+                            localField: 'author',
+                            foreignField: '_id',
+                            pipeline: [{ $project: { name: 1, nickname: 1 } }],
+                            as: 'author',
+                        },
+                    },
+                    { $addFields: { author: { $arrayElemAt: ['$author', 0] } } },
+                    { $project: { name: 1, epitaph: 1, description: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, flower_count: 1 } },
+                ]),
+                Project.countDocuments(query),
+            ]);
+
+            return res.status(200).json({
+                data: projects.map(p => projectView(p, { flowerCount: p.flower_count || 0 })),
+                pagination: paginationFor({ page: options.page, limit: options.limit, total }),
+            });
+        }
 
         const [projects, total] = await Promise.all([
             Project
                 .find(query)
-                .select('name epitaph description github author resurrected flowers resurrection_enabled')
+                .select('name epitaph description github author resurrected resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sortOrder)
                 .skip(options.skip)
@@ -225,12 +259,7 @@ async function getProjects(req, res, next) {
         const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
 
         return res.status(200).json({
-            data: projects.map(p => ({
-                ...projectView(p),
-                flowers: countById.get(p._id.toString()) || 0,
-                flower_count: countById.get(p._id.toString()) || 0,
-                resurrection_enabled: !!p.resurrection_enabled,
-            })),
+            data: projects.map(p => projectView(p, { flowerCount: countById.get(p._id.toString()) || 0 })),
             pagination: paginationFor({ page: options.page, limit: options.limit, total }),
         });
     } catch (error) {
@@ -300,9 +329,14 @@ async function importProject(req, res, next) {
             },
         });
 
+        const saved = await Project.findById(project._id)
+            .select('name epitaph description github author resurrected resurrection_enabled')
+            .populate('author', 'name nickname')
+            .lean();
+
         return res.status(201).json({
             message: "Project imported successfully",
-            data: project,
+            data: projectView(saved, { flowerCount: 0 }),
         });
 
     } catch (error) {

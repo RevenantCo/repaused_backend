@@ -47,10 +47,11 @@ function authorFor(user) {
 
 // Maps a Project document (author populated) to the API project view.
 // The returned object has: id, name, epitaph, description, period,
-// resurrected, author, flowers, github.
-function projectView(project) {
+// resurrected, author, flowers, flower_count, resurrection_enabled, github.
+function projectView(project, { flowerCount } = {}) {
     if (!project) return null;
 
+    const flowers = flowerCount ?? project.flowers ?? 0;
     return {
         id: project._id,
         name: project.name,
@@ -59,7 +60,9 @@ function projectView(project) {
         period: periodForGithub(project.github),
         resurrected: Boolean(project.resurrected),
         author: authorFor(project.author),
-        flowers: project.flowers ?? 0,
+        flowers,
+        flower_count: flowers,
+        resurrection_enabled: !!project.resurrection_enabled,
         github: project.github || {},
     };
 }

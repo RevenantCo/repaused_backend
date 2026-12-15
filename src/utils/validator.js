@@ -255,24 +255,6 @@ function createProjectValidation(body) {
     if (!description) fields.description = 'Description is required';
     else data.description = description;
 
-    if (body.author !== undefined) {
-        if (typeof body.author !== 'string' || !/^[0-9a-fA-F]{24}$/.test(body.author)) {
-            fields.author = 'Must be a valid user id';
-        } else {
-            data.author = body.author;
-        }
-    }
-    if (body.resurrected !== undefined) {
-        if (typeof body.resurrected !== 'boolean') fields.resurrected = 'Resurrected must be a boolean';
-        else data.resurrected = body.resurrected;
-    }
-    if (body.flowers !== undefined) {
-        if (!Number.isInteger(body.flowers) || body.flowers < 0) {
-            fields.flowers = 'Flowers must be a non-negative integer';
-        } else {
-            data.flowers = body.flowers;
-        }
-    }
     if (body.resurrection_enabled !== undefined) {
         if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
         else data.resurrection_enabled = body.resurrection_enabled;
@@ -299,24 +281,6 @@ function updateProjectValidation(body) {
         }
     }
 
-    if (body.author !== undefined) {
-        if (typeof body.author !== 'string' || !/^[0-9a-fA-F]{24}$/.test(body.author)) {
-            fields.author = 'Must be a valid user id';
-        } else {
-            data.author = body.author;
-        }
-    }
-    if (body.resurrected !== undefined) {
-        if (typeof body.resurrected !== 'boolean') fields.resurrected = 'Resurrected must be a boolean';
-        else data.resurrected = body.resurrected;
-    }
-    if (body.flowers !== undefined) {
-        if (!Number.isInteger(body.flowers) || body.flowers < 0) {
-            fields.flowers = 'Flowers must be a non-negative integer';
-        } else {
-            data.flowers = body.flowers;
-        }
-    }
     if (body.resurrection_enabled !== undefined) {
         if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
         else data.resurrection_enabled = body.resurrection_enabled;

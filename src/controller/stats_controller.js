@@ -1,4 +1,5 @@
 const Project = require('../model/project');
+const Flower = require('../model/flower');
 
 async function getStats(req, res, next) {
     try {
@@ -12,7 +13,13 @@ async function getStats(req, res, next) {
                 },
             },
             { $unwind: '$graveyard' },
-            { $match: { 'graveyard.is_public': true } },
+            {
+                $match: {
+                    'graveyard.is_public': true,
+                    'graveyard.moderation.status': { $nin: ['hidden', 'archived'] },
+                    'moderation.status': { $nin: ['hidden', 'archived'] },
+                },
+            },
             {
                 $group: {
                     _id: null,
@@ -23,14 +30,27 @@ async function getStats(req, res, next) {
                     resurrected: {
                         $sum: { $cond: [{ $eq: ['$resurrected', true] }, 1, 0] },
                     },
-                    flowers: { $sum: { $ifNull: ['$flowers', 0] } },
+                    projectIds: { $push: '$_id' },
                 },
             },
-            { $project: { _id: 0, projects: 1, buried: 1, resurrected: 1, flowers: 1 } },
+            { $project: { _id: 0, projects: 1, buried: 1, resurrected: 1, projectIds: 1 } },
         ]);
 
+        const projectIds = stats?.projectIds || [];
+        const [flowerAgg] = projectIds.length
+            ? await Flower.aggregate([
+                { $match: { project: { $in: projectIds } } },
+                { $count: 'flowers' },
+            ])
+            : [];
+
         return res.status(200).json({
-            data: stats || { projects: 0, buried: 0, resurrected: 0, flowers: 0 },
+            data: {
+                projects: stats?.projects || 0,
+                buried: stats?.buried || 0,
+                resurrected: stats?.resurrected || 0,
+                flowers: flowerAgg?.flowers || 0,
+            },
         });
     } catch (error) {
         return next(error);

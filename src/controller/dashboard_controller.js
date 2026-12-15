@@ -3,9 +3,9 @@ const Graveyard = require('../model/graveyard');
 const Project = require('../model/project');
 const Flower = require('../model/flower');
 const ResurrectionRequest = require('../model/resurrection_request');
-const User = require('../model/user');
-const { projectView } = require('../utils/project_metadata');
+const User = require('../model/user');const { projectView } = require('../utils/project_metadata');
 const { escapeRegex, paginationFor, parseListQuery } = require('../utils/list_query');
+
 
 // Builds the dashboard data in three separate sections:
 // the user's own graveyards/projects, incoming prayers for their projects,
@@ -29,7 +29,7 @@ async function getDashboard(req, res, next) {
 
         const projects = await Project
             .find({ graveyard: { $in: graveyardIds } })
-            .select('_id graveyard name epitaph description github author resurrected flowers moderation resurrection_enabled')
+            .select('_id graveyard name epitaph description github moderation resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
 
@@ -47,11 +47,8 @@ async function getDashboard(req, res, next) {
         for (const project of projects) {
             const key = project.graveyard.toString();
             byGraveyard.get(key)?.push({
-                ...projectView(project),
+                ...projectView(project, { flowerCount: countById.get(project._id.toString()) || 0 }),
                 moderation: project.moderation || { status: 'active', moderated_at: null },
-                resurrection_enabled: !!project.resurrection_enabled,
-                flowers: countById.get(project._id.toString()) || 0,
-                flower_count: countById.get(project._id.toString()) || 0,
             });
         }
 
@@ -185,15 +182,60 @@ async function getDashboardProjects(req, res, next) {
         if (options.filter) query.name = { $regex: escapeRegex(options.filter), $options: 'i' };
         if (resurrected !== undefined) query.resurrected = resurrected === 'true';
 
-        const sort = options.sort === 'flowers'
-            ? { flowers: options.direction, created_at: -1, _id: -1 }
-            : options.sort === 'name'
-                ? { name: options.direction, _id: options.direction }
-                : { created_at: options.direction, _id: options.direction };
+        if (options.sort === 'flowers') {
+            const [projects, total] = await Promise.all([
+                Project.aggregate([
+                    { $match: query },
+                    {
+                        $lookup: {
+                            from: Flower.collection.name,
+                            let: { projectId: '$_id' },
+                            pipeline: [
+                                { $match: { $expr: { $eq: ['$project', '$$projectId'] } } },
+                                { $count: 'count' },
+                            ],
+                            as: 'flowerDocs',
+                        },
+                    },
+                    { $addFields: { flower_count: { $ifNull: [{ $arrayElemAt: ['$flowerDocs.count', 0] }, 0] } } },
+                    { $sort: { flower_count: options.direction, created_at: -1, _id: -1 } },
+                    { $skip: options.skip },
+                    { $limit: options.limit },
+                    {
+                        $lookup: {
+                            from: User.collection.name,
+                            localField: 'author',
+                            foreignField: '_id',
+                            pipeline: [{ $project: { name: 1, nickname: 1 } }],
+                            as: 'author',
+                        },
+                    },
+                    { $addFields: { author: { $arrayElemAt: ['$author', 0] } } },
+                    { $project: { graveyard: 1, name: 1, epitaph: 1, description: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, moderation: 1, flower_count: 1 } },
+                ]),
+                Project.countDocuments(query),
+            ]);
+
+            return res.status(200).json({
+                data: projects.map((project) => ({
+                    ...projectView(project, { flowerCount: project.flower_count || 0 }),
+                    moderation: project.moderation || { status: 'active', moderated_at: null },
+                    graveyard: {
+                        id: project.graveyard,
+                        title: graveyardsById.get(project.graveyard.toString())?.title,
+                    },
+                })),
+                pagination: paginationFor({ page: options.page, limit: options.limit, total }),
+            });
+        }
+
+        const sort = options.sort === 'name'
+            ? { name: options.direction, _id: options.direction }
+            : { created_at: options.direction, _id: options.direction };
 
         const [projects, total] = await Promise.all([
             Project.find(query)
-                .select('graveyard name epitaph description github author resurrected flowers moderation resurrection_enabled')
+                .select('graveyard name epitaph description github author resurrected moderation resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sort)
                 .skip(options.skip)
@@ -213,11 +255,8 @@ async function getDashboardProjects(req, res, next) {
 
         return res.status(200).json({
             data: projects.map((project) => ({
-                ...projectView(project),
-                flowers: countById.get(project._id.toString()) || 0,
-                flower_count: countById.get(project._id.toString()) || 0,
+                ...projectView(project, { flowerCount: countById.get(project._id.toString()) || 0 }),
                 moderation: project.moderation || { status: 'active', moderated_at: null },
-                resurrection_enabled: !!project.resurrection_enabled,
                 graveyard: {
                     id: project.graveyard,
                     title: graveyardsById.get(project.graveyard.toString())?.title,
@@ -263,7 +302,12 @@ async function getDashboardGraveyards(req, res, next) {
                         from: Project.collection.name,
                         let: { graveyardId: '$_id' },
                         pipeline: [
-                            { $match: { $expr: { $eq: ['$graveyard', '$$graveyardId'] } } },
+                            {
+                                $match: {
+                                    $expr: { $eq: ['$graveyard', '$$graveyardId'] },
+                                    'moderation.status': { $nin: ['hidden', 'archived'] },
+                                },
+                            },
                             { $count: 'count' },
                         ],
                         as: 'projectCount',

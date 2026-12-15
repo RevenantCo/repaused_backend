@@ -59,7 +59,12 @@ async function getGraveyards(req, res, next) {
                         from: Project.collection.name,
                         let: { graveyardId: '$_id' },
                         pipeline: [
-                            { $match: { $expr: { $eq: ['$graveyard', '$$graveyardId'] } } },
+                            {
+                                $match: {
+                                    $expr: { $eq: ['$graveyard', '$$graveyardId'] },
+                                    'moderation.status': { $nin: ['hidden', 'archived'] },
+                                },
+                            },
                             { $count: 'count' },
                         ],
                         as: 'projectCount',
@@ -160,12 +165,7 @@ async function getGraveyardById(req, res, next) {
             data: {
                 title: graveyard.title,
                 description: graveyard.description,
-                projects: projects.map(proj => ({
-                    ...projectView(proj),
-                    flowers: countById.get(proj._id.toString()) || 0,
-                    flower_count: countById.get(proj._id.toString()) || 0,
-                    resurrection_enabled: !!proj.resurrection_enabled,
-                })),
+                projects: projects.map(proj => projectView(proj, { flowerCount: countById.get(proj._id.toString()) || 0 })),
             },
         });
     } catch (error) {
