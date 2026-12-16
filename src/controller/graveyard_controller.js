@@ -147,7 +147,7 @@ async function getGraveyardById(req, res, next) {
 
         const projects = await Project
             .find({ graveyard: id, 'moderation.status': { $nin: ['hidden', 'archived'] } })
-            .select('_id name epitaph description github author resurrected flowers resurrection_enabled')
+            .select('_id name epitaph description cause_of_death github author resurrected flowers resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
 

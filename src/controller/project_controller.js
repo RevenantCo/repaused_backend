@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
 const Project = require('../model/project');
 const Graveyard = require('../model/graveyard');
 const Flower = require('../model/flower');
+const ResurrectionRequest = require('../model/resurrection_request');
+const Notification = require('../model/notification');
+const User = require('../model/user');
 const { createProjectValidation, updateProjectValidation, importProjectValidation } = require('../utils/validator');
 const { getRequester, getOwnedProject } = require('../utils/project_access');
 const { parseRepositoryUrl, fetchRepo, fetchReadme, fetchLastCommitDate } = require('../utils/github');
@@ -49,7 +53,7 @@ async function createProject(req, res, next) {
         const project = await Project.create({ ...result.data, graveyard: id, author: user._id });
 
         const saved = await Project.findById(project._id)
-            .select('name epitaph description github author resurrected resurrection_enabled moderation')
+            .select('name epitaph description cause_of_death github author resurrected resurrection_enabled moderation')
             .populate('author', 'name nickname')
             .lean();
 
@@ -103,7 +107,7 @@ async function updateProject(req, res, next) {
         await project.save();
 
         const saved = await Project.findById(id)
-            .select('name epitaph description github author resurrected resurrection_enabled moderation')
+            .select('name epitaph description cause_of_death github author resurrected resurrection_enabled moderation')
             .populate('author', 'name nickname')
             .lean();
 
@@ -113,6 +117,21 @@ async function updateProject(req, res, next) {
         });
     } catch (error) {
         return next(error);
+    }
+}
+
+async function getOptionalUser(req) {
+    const header = req.headers?.authorization || '';
+    const [type, token] = header.split(' ');
+    if (type !== 'Bearer' || !token) return null;
+    try {
+        const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS512'] });
+        if (!payload?.nickname) return null;
+        const user = await User.findOne({ nickname: payload.nickname }).select('_id nickname deleted_at');
+        if (!user || user.deleted_at) return null;
+        return user;
+    } catch {
+        return null;
     }
 }
 
@@ -129,7 +148,7 @@ async function getProject(req, res, next) {
 
         const project = await Project
             .findById(id)
-            .select('name epitaph description github author resurrected flowers moderation graveyard resurrection_enabled')
+            .select('name epitaph description cause_of_death github author resurrected flowers moderation graveyard resurrection_enabled')
             .populate('author', 'name nickname')
             .lean();
 
@@ -140,7 +159,7 @@ async function getProject(req, res, next) {
         }
 
         const graveyard = await Graveyard.findById(project.graveyard)
-            .select('is_public moderation')
+            .select('title is_public moderation')
             .lean();
 
         if (!graveyard || !graveyard.is_public || ['hidden', 'archived'].includes(graveyard.moderation?.status)) {
@@ -149,13 +168,38 @@ async function getProject(req, res, next) {
             });
         }
 
-        const flower_count = await Flower.countDocuments({ project: id });
+        const viewer = await getOptionalUser(req);
+
+        const [flower_count, projectCount, authorStatsAgg, viewerFlower] = await Promise.all([
+            Flower.countDocuments({ project: id }),
+            Project.countDocuments({ graveyard: project.graveyard, 'moderation.status': { $nin: ['hidden', 'archived'] } }),
+            project.author?._id
+                ? Project.aggregate([
+                    { $match: { author: project.author._id, 'moderation.status': { $nin: ['hidden', 'archived'] } } },
+                    {
+                        $group: {
+                            _id: '$author',
+                            graves_count: { $sum: 1 },
+                            resurrected_count: { $sum: { $cond: [{ $eq: ['$resurrected', true] }, 1, 0] } },
+                        },
+                    },
+                ])
+                : Promise.resolve([]),
+            viewer ? Flower.exists({ project: id, user: viewer._id }) : Promise.resolve(null),
+        ]);
+
+        const authorStats = authorStatsAgg[0] || { graves_count: 0, resurrected_count: 0 };
 
         return res.status(200).json({
             data: {
-                ...projectView(project, { flowerCount: flower_count }),
+                ...projectView(project, { flowerCount: flower_count, authorStats }),
                 moderation: project.moderation || { status: 'active', moderated_at: null },
-                graveyard: project.graveyard,
+                graveyard: {
+                    id: graveyard._id,
+                    title: graveyard.title,
+                    project_count: projectCount,
+                },
+                viewer_has_flowered: Boolean(viewerFlower),
             },
         });
     } catch (error) {
@@ -227,7 +271,7 @@ async function getProjects(req, res, next) {
                         },
                     },
                     { $addFields: { author: { $arrayElemAt: ['$author', 0] } } },
-                    { $project: { name: 1, epitaph: 1, description: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, flower_count: 1 } },
+                    { $project: { name: 1, epitaph: 1, description: 1, cause_of_death: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, flower_count: 1 } },
                 ]),
                 Project.countDocuments(query),
             ]);
@@ -241,7 +285,7 @@ async function getProjects(req, res, next) {
         const [projects, total] = await Promise.all([
             Project
                 .find(query)
-                .select('name epitaph description github author resurrected resurrection_enabled')
+                .select('name epitaph description cause_of_death github author resurrected resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sortOrder)
                 .skip(options.skip)
@@ -312,11 +356,16 @@ async function importProject(req, res, next) {
             repo.description ||
             (readme ? readme.slice(0, 200) : 'Imported from GitHub');
 
+        const lastCommitDate = lastCommit?.date ?? lastCommit ?? null;
+        const commitsCount = typeof lastCommit === 'object' && lastCommit !== null ? (lastCommit.commits ?? 0) : 0;
+
         const project = await Project.create({
             graveyard: id,
             name: repo.name,
             epitaph: result.data.epitaph || repo.description?.slice(0, 120) || 'Imported from GitHub',
             description,
+            cause_of_death: result.data.cause_of_death || '',
+            resurrection_enabled: result.data.resurrection_enabled ?? false,
             author: user._id,
             github: {
                 repository_url: parsed.url,
@@ -324,14 +373,15 @@ async function importProject(req, res, next) {
                 readme,
                 description: repo.description || '',
                 stars: repo.stargazers_count ?? 0,
+                commits: commitsCount,
                 main_language: repo.language || '',
-                last_commit_date: lastCommit ? new Date(lastCommit) : null,
+                last_commit_date: lastCommitDate ? new Date(lastCommitDate) : null,
                 creation_date: repo.created_at ? new Date(repo.created_at) : null,
             },
         });
 
         const saved = await Project.findById(project._id)
-            .select('name epitaph description github author resurrected resurrection_enabled')
+            .select('name epitaph description cause_of_death github author resurrected resurrection_enabled moderation')
             .populate('author', 'name nickname')
             .lean();
 
@@ -417,7 +467,7 @@ async function getMyFloweredProjects(req, res, next) {
 
         const projectIds = flowers.map(f => f.project);
         const projects = await Project.find({ _id: { $in: projectIds } })
-            .select('_id name epitaph graveyard moderation resurrection_enabled')
+            .select('_id name epitaph cause_of_death graveyard moderation resurrection_enabled')
             .lean();
 
         const visible = projects.filter(p => !['hidden', 'archived'].includes(p.moderation?.status));
@@ -439,6 +489,7 @@ async function getMyFloweredProjects(req, res, next) {
                 id: p._id,
                 name: p.name,
                 epitaph: p.epitaph,
+                cause_of_death: p.cause_of_death || '',
                 graveyard: p.graveyard,
                 flower_count: countById.get(p._id.toString()) || 0,
                 resurrection_enabled: !!p.resurrection_enabled,
@@ -450,4 +501,85 @@ async function getMyFloweredProjects(req, res, next) {
     }
 }
 
-module.exports = { createProject, updateProject, getProject, importProject, giveFlower, getMyFloweredProjects, getProjects };
+// Deletes a project owned by the logged-in user and cleans up related records.
+async function deleteProject(req, res, next) {
+    try {
+        const user = await getRequester(req);
+        if (!user) {
+            return res.status(401).json({ error: { message: 'Unauthorized', status: 401 } });
+        }
+
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const project = await getOwnedProject(id, user);
+        if (!project) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const requests = await ResurrectionRequest.find({ project: id }).select('_id').lean();
+        const requestIds = requests.map(r => r._id);
+
+        await Promise.all([
+            Flower.deleteMany({ project: id }),
+            ResurrectionRequest.deleteMany({ project: id }),
+            Notification.deleteMany({ $or: [{ project: id }, { request: { $in: requestIds } }] }),
+            Project.deleteOne({ _id: id }),
+        ]);
+
+        return res.status(200).json({ message: 'Project deleted successfully' });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+// Lists resurrection prayers for a project the logged-in user owns.
+async function getProjectPrayers(req, res, next) {
+    try {
+        const user = await getRequester(req);
+        if (!user) {
+            return res.status(401).json({ error: { message: 'Unauthorized', status: 401 } });
+        }
+
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const project = await getOwnedProject(id, user);
+        if (!project) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        const prayers = await ResurrectionRequest.find({ project: id })
+            .select('_id requester message status created_at decided_at')
+            .sort({ created_at: -1 })
+            .lean();
+
+        const requesterIds = [...new Set(prayers.map(p => p.requester.toString()))];
+        const requesters = requesterIds.length
+            ? await User.find({ _id: { $in: requesterIds } }).select('_id nickname').setOptions({ includeDeleted: true }).lean()
+            : [];
+        const nicknameById = new Map(requesters.map(u => [u._id.toString(), u.nickname]));
+
+        return res.status(200).json({
+            data: prayers.map(p => ({
+                id: p._id,
+                requester: {
+                    _id: p.requester,
+                    nickname: nicknameById.get(p.requester.toString()) || null,
+                },
+                message: p.message || '',
+                status: p.status,
+                created_at: p.created_at,
+                decided_at: p.decided_at || null,
+            })),
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+module.exports = { createProject, updateProject, getProject, importProject, giveFlower, getMyFloweredProjects, getProjects, deleteProject, getProjectPrayers };
