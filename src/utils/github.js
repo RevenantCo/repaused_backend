@@ -1,5 +1,7 @@
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 8000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const repoCache = new Map();
 
 function headers(accept = 'application/vnd.github+json') {
     const result = {
@@ -7,8 +9,9 @@ function headers(accept = 'application/vnd.github+json') {
         Accept: accept,
     };
 
-    if (process.env.GITHUB_TOKEN) {
-        result.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (token) {
+        result.Authorization = `Bearer ${token}`;
     }
 
     return result;
@@ -74,7 +77,12 @@ async function githubFetch(path, accept, allowMissing = false) {
     }
 
     if (res.status === 403 || res.status === 429) {
-        const error = new Error('GitHub rate limit reached');
+        const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+        const error = new Error(
+            token
+                ? 'GitHub rate limit reached'
+                : 'GitHub rate limit reached. Add a GITHUB_TOKEN on the server to raise the limit.'
+        );
         error.status = 503;
         throw error;
     }
@@ -123,13 +131,19 @@ async function fetchLastCommitDate(owner, repo) {
 }
 
 async function fetchRepository(owner, repo) {
+    const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
+    const cached = repoCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+        return cached.value;
+    }
+
     const [repoData, readme, lastCommit] = await Promise.all([
         fetchRepo(owner, repo),
         fetchReadme(owner, repo),
         fetchLastCommitDate(owner, repo),
     ]);
 
-    return {
+    const value = {
         repository_url: `https://github.com/${owner}/${repo}`,
         repo_name: repoData.name || repo,
         readme: readme || '',
@@ -139,6 +153,9 @@ async function fetchRepository(owner, repo) {
         last_commit_date: lastCommit ? new Date(lastCommit) : null,
         creation_date: repoData.created_at ? new Date(repoData.created_at) : null,
     };
+
+    repoCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+    return value;
 }
 
 module.exports = {
