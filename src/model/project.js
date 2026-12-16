@@ -22,6 +22,11 @@ const ProjectSchema = new Schema({
         required: 'Description is required',
         trim: true,
     },
+    cause_of_death: {
+        type: String,
+        trim: true,
+        default: '',
+    },
     author: {
         type: Schema.Types.ObjectId,
         ref: 'User',

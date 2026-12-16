@@ -44,7 +44,7 @@ async function getHome(req, res, next) {
             { $addFields: { author: { $arrayElemAt: ['$author', 0] } } },
             {
                 $project: {
-                    name: 1, epitaph: 1, description: 1, github: 1, author: 1,
+                    name: 1, epitaph: 1, description: 1, cause_of_death: 1, github: 1, author: 1,
                     resurrected: 1, resurrection_enabled: 1, flower_count: 1,
                 },
             },

@@ -273,6 +273,11 @@ function createProjectValidation(body) {
     if (!description) fields.description = 'Description is required';
     else data.description = description;
 
+    if (body.cause_of_death !== undefined) {
+        if (typeof body.cause_of_death !== 'string') fields.cause_of_death = 'Cause of death must be a string';
+        else data.cause_of_death = body.cause_of_death.trim();
+    }
+
     if (body.resurrection_enabled !== undefined) {
         if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
         else data.resurrection_enabled = body.resurrection_enabled;
@@ -297,6 +302,16 @@ function updateProjectValidation(body) {
         } else {
             data[key] = value;
         }
+    }
+
+    if (body.cause_of_death !== undefined) {
+        if (typeof body.cause_of_death !== 'string') fields.cause_of_death = 'Cause of death must be a string';
+        else data.cause_of_death = body.cause_of_death.trim();
+    }
+
+    if (body.resurrected !== undefined) {
+        if (typeof body.resurrected !== 'boolean') fields.resurrected = 'Resurrected must be a boolean';
+        else data.resurrected = body.resurrected;
     }
 
     if (body.resurrection_enabled !== undefined) {
@@ -331,6 +346,14 @@ function importProjectValidation(body) {
     // optional overrides so required model fields can be sane
     if (body.epitaph !== undefined) data.epitaph = String(body.epitaph).trim();
     if (body.description !== undefined) data.description = String(body.description).trim();
+    if (body.cause_of_death !== undefined) {
+        if (typeof body.cause_of_death !== 'string') fields.cause_of_death = 'Cause of death must be a string';
+        else data.cause_of_death = body.cause_of_death.trim();
+    }
+    if (body.resurrection_enabled !== undefined) {
+        if (typeof body.resurrection_enabled !== 'boolean') fields.resurrection_enabled = 'Must be true or false';
+        else data.resurrection_enabled = body.resurrection_enabled;
+    }
 
     if (Object.keys(fields).length) return { ok: false, fields };
     return { ok: true, data };

@@ -126,8 +126,17 @@ async function fetchLastCommitDate(owner, repo) {
     if (!res) return null;
 
     const commits = await res.json();
+    const date = commits[0]?.commit?.committer?.date ?? null;
 
-    return commits[0]?.commit?.committer?.date ?? null;
+    // GitHub returns total pages in Link header when per_page=1
+    let commitsCount = Array.isArray(commits) ? commits.length : 0;
+    const link = res.headers.get('link');
+    if (link) {
+        const match = link.match(/[?&]page=(\d+)>; rel="last"/);
+        if (match) commitsCount = Number(match[1]);
+    }
+
+    return { date, commits: commitsCount };
 }
 
 async function fetchRepository(owner, repo) {
@@ -143,14 +152,18 @@ async function fetchRepository(owner, repo) {
         fetchLastCommitDate(owner, repo),
     ]);
 
+    const lastCommitDate = lastCommit?.date ?? lastCommit ?? null;
+    const commits = typeof lastCommit === 'object' && lastCommit !== null ? (lastCommit.commits ?? 0) : 0;
+
     const value = {
         repository_url: `https://github.com/${owner}/${repo}`,
         repo_name: repoData.name || repo,
         readme: readme || '',
         description: repoData.description || '',
         stars: repoData.stargazers_count ?? 0,
+        commits,
         main_language: repoData.language || '',
-        last_commit_date: lastCommit ? new Date(lastCommit) : null,
+        last_commit_date: lastCommitDate ? new Date(lastCommitDate) : null,
         creation_date: repoData.created_at ? new Date(repoData.created_at) : null,
     };
 

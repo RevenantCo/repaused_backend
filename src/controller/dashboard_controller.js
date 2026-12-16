@@ -211,7 +211,7 @@ async function getDashboardProjects(req, res, next) {
                         },
                     },
                     { $addFields: { author: { $arrayElemAt: ['$author', 0] } } },
-                    { $project: { graveyard: 1, name: 1, epitaph: 1, description: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, moderation: 1, flower_count: 1 } },
+                    { $project: { graveyard: 1, name: 1, epitaph: 1, description: 1, cause_of_death: 1, github: 1, author: 1, resurrected: 1, resurrection_enabled: 1, moderation: 1, flower_count: 1 } },
                 ]),
                 Project.countDocuments(query),
             ]);
@@ -235,7 +235,7 @@ async function getDashboardProjects(req, res, next) {
 
         const [projects, total] = await Promise.all([
             Project.find(query)
-                .select('graveyard name epitaph description github author resurrected moderation resurrection_enabled')
+                .select('graveyard name epitaph description cause_of_death github author resurrected moderation resurrection_enabled')
                 .populate('author', 'name nickname')
                 .sort(sort)
                 .skip(options.skip)

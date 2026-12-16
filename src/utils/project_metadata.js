@@ -37,18 +37,22 @@ function initialsFor(name) {
 }
 
 // Builds the author summary { initials, handle } from a populated User.
-function authorFor(user) {
+function authorFor(user, stats) {
     if (!user) return undefined;
-    return {
+    const author = {
         initials: initialsFor(user.name),
         handle: user.nickname,
+        name: user.name || '',
     };
+    if (stats) {
+        author.graves_count = stats.graves_count ?? 0;
+        author.resurrected_count = stats.resurrected_count ?? 0;
+    }
+    return author;
 }
 
 // Maps a Project document (author populated) to the API project view.
-// The returned object has: id, name, epitaph, description, period,
-// resurrected, author, flowers, flower_count, resurrection_enabled, github.
-function projectView(project, { flowerCount } = {}) {
+function projectView(project, { flowerCount, authorStats } = {}) {
     if (!project) return null;
 
     const flowers = flowerCount ?? project.flowers ?? 0;
@@ -57,9 +61,10 @@ function projectView(project, { flowerCount } = {}) {
         name: project.name,
         epitaph: project.epitaph,
         description: project.description,
+        cause_of_death: project.cause_of_death || '',
         period: periodForGithub(project.github),
         resurrected: Boolean(project.resurrected),
-        author: authorFor(project.author),
+        author: authorFor(project.author, authorStats),
         flowers,
         flower_count: flowers,
         resurrection_enabled: !!project.resurrection_enabled,
