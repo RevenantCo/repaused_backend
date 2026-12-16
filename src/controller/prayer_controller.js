@@ -4,7 +4,7 @@ const Graveyard = require('../model/graveyard');
 const ResurrectionRequest = require('../model/resurrection_request');
 const Notification = require('../model/notification');
 const { getRequester } = require('../utils/project_access');
-const { createPrayerValidation, decidePrayerValidation } = require('../utils/validator');
+const { createPrayerValidation, decidePrayerValidation, respondToPrayerValidation } = require('../utils/validator');
 
 // Creates a pending prayer for a project that has resurrection enabled.
 // The prayer and the owner's notification are saved in the same transaction.
@@ -165,4 +165,141 @@ async function decidePrayer(req, res, next) {
     }
 }
 
-module.exports = { createPrayer, decidePrayer };
+// Lets the requester answer an accepted prayer: either bring the project back
+// to life, or take the prayer back. Taking it back marks the prayer declined
+// and notifies the keeper that the requester changed their mind.
+async function respondToAcceptedPrayer(req, res, next) {
+    const session = await mongoose.startSession();
+    try {
+        const result = respondToPrayerValidation(req.body);
+        if (!result.ok) {
+            return res.status(400).json({
+                error: { message: 'Validation failed', fields: result.fields, status: 400 },
+            });
+        }
+
+        const user = await getRequester(req);
+        if (!user) {
+            return res.status(401).json({ error: { message: 'Unauthorized', status: 401 } });
+        }
+
+        const { id } = req.params; // resurrection request id
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(404).json({ error: { message: 'Prayer not found', status: 404 } });
+        }
+
+        const prayer = await ResurrectionRequest.findById(id);
+        if (!prayer) {
+            return res.status(404).json({ error: { message: 'Prayer not found', status: 404 } });
+        }
+
+        if (prayer.requester.toString() !== user._id.toString()) {
+            return res.status(403).json({
+                error: { message: 'Only the requester can respond to this prayer', status: 403 },
+            });
+        }
+
+        if (prayer.status === 'pending' || prayer.status === 'rejected') {
+            return res.status(409).json({
+                error: { message: 'This prayer has not been accepted by the keeper', status: 409 },
+            });
+        }
+
+        const project = await Project.findById(prayer.project);
+        if (!project || ['hidden', 'archived'].includes(project.moderation?.status)) {
+            return res.status(404).json({ error: { message: 'Project not found', status: 404 } });
+        }
+
+        if (result.data.action === 'resurrect') {
+            if (prayer.status === 'declined') {
+                return res.status(409).json({
+                    error: { message: 'You already declined this prayer', status: 409 },
+                });
+            }
+
+            let alreadyResurrected = true;
+            if (!project.resurrected) {
+                alreadyResurrected = false;
+                await session.withTransaction(async () => {
+                    project.resurrected = true;
+                    await project.save({ session });
+                    await Notification.updateMany(
+                        { recipient: user._id, request: prayer._id, type: 'prayer_accepted' },
+                        { $set: { read: true } },
+                        { session },
+                    );
+                });
+            } else {
+                await Notification.updateMany(
+                    { recipient: user._id, request: prayer._id, type: 'prayer_accepted' },
+                    { $set: { read: true } },
+                );
+            }
+
+            return res.status(200).json({
+                data: {
+                    request_id: prayer._id,
+                    project_id: project._id,
+                    project_name: project.name,
+                    resurrected: true,
+                    already_resurrected: alreadyResurrected,
+                },
+            });
+        }
+
+        if (prayer.status === 'declined') {
+            return res.status(200).json({
+                data: {
+                    request_id: prayer._id,
+                    project_id: project._id,
+                    project_name: project.name,
+                    status: 'declined',
+                    already_declined: true,
+                },
+            });
+        }
+
+        if (project.resurrected) {
+            return res.status(409).json({
+                error: { message: 'This project has already been resurrected', status: 409 },
+            });
+        }
+
+        await session.withTransaction(async () => {
+            prayer.status = 'declined';
+            await prayer.save({ session });
+
+            await Notification.updateMany(
+                { recipient: user._id, request: prayer._id, type: 'prayer_accepted' },
+                { $set: { read: true } },
+                { session },
+            );
+
+            await Notification.create([{
+                recipient: prayer.owner,
+                type: 'resurrection_declined',
+                project: prayer.project,
+                request: prayer._id,
+                actor_nickname: user.nickname,
+                message: '',
+                read: false,
+            }], { session });
+        });
+
+        return res.status(200).json({
+            data: {
+                request_id: prayer._id,
+                project_id: project._id,
+                project_name: project.name,
+                status: 'declined',
+                already_declined: false,
+            },
+        });
+    } catch (error) {
+        return next(error);
+    } finally {
+        session.endSession();
+    }
+}
+
+module.exports = { createPrayer, decidePrayer, respondToAcceptedPrayer };

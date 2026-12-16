@@ -25,7 +25,7 @@ const ResurrectionRequestSchema = new Schema({
     },
     status: {
         type: String,
-        enum: ['pending', 'accepted', 'rejected'],
+        enum: ['pending', 'accepted', 'rejected', 'declined'],
         default: 'pending',
     },
     decided_at: {

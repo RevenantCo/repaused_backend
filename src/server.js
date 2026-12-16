@@ -16,6 +16,7 @@ const statsRoutes = require('./routes/stats');
 const adminRoutes = require('./routes/admin');
 const prayerRoutes = require('./routes/prayer');
 const githubRoutes = require('./routes/github');
+const notificationRoutes = require('./routes/notification');
 
 
 app.use(cors());
@@ -37,6 +38,7 @@ app.use('/api/stats', statsRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/prayers', prayerRoutes);
 app.use('/api/github', githubRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 
 app.use((req, res, next) => {
