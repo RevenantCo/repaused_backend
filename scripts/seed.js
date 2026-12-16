@@ -263,6 +263,7 @@ function createProject(graveyardId, author, index) {
         epitaph: pick(PROJECT_EPITAPHS),
         description,
         resurrected: false,
+        resurrection_enabled: true,
         flowers: randomInt(0, 250),
         github: {
             repository_url: `https://github.com/${githubUsername}/${repoName}`,
@@ -338,14 +339,18 @@ async function createProjects(count, graveyards, users) {
         throw new Error('Cannot create projects without graveyards');
     }
 
+    const usersById = new Map(users.map((user) => [user._id.toString(), user]));
     const counts = distribute(count, graveyards.length);
     const projects = [];
     let projectIndex = 0;
 
     graveyards.forEach((graveyard, graveyardIndex) => {
-        for (let created = 0; created < counts[graveyardIndex]; created += 1) {
-            const author = pick(users);
+        const author = usersById.get(graveyard.owner.toString());
+        if (!author) {
+            throw new Error(`Graveyard ${graveyard._id} has no matching owner user`);
+        }
 
+        for (let created = 0; created < counts[graveyardIndex]; created += 1) {
             projects.push(createProject(graveyard._id, author, projectIndex));
             projectIndex += 1;
         }

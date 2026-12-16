@@ -387,6 +387,17 @@ function decidePrayerValidation(body) {
     return { ok: true, data: { action } };
 }
 
+function respondToPrayerValidation(body) {
+    const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+    const allowed = ['resurrect', 'decline'];
+
+    if (!allowed.includes(action)) {
+        return { ok: false, fields: { action: 'action must be resurrect or decline' } };
+    }
+
+    return { ok: true, data: { action } };
+}
+
 module.exports = {
     registerValidation,
     loginValidation,
@@ -398,4 +409,5 @@ module.exports = {
     importProjectValidation,
     createPrayerValidation,
     decidePrayerValidation,
+    respondToPrayerValidation,
 }

@@ -9,7 +9,7 @@ const NotificationSchema = new Schema({
     },
     type: {
         type: String,
-        enum: ['prayer_received', 'prayer_accepted', 'prayer_rejected'],
+        enum: ['prayer_received', 'prayer_accepted', 'prayer_rejected', 'resurrection_declined'],
         required: true,
     },
     project: {
