@@ -88,7 +88,7 @@ async function getGraveyards(req, res, next) {
                     },
                 },
                 { $addFields: { owner: { $arrayElemAt: ['$owner', 0] } } },
-                { $project: { title: 1, description: 1, owner: 1, count: 1 } },
+                { $project: { title: 1, description: 1, owner: 1, count: 1, created_at: 1, is_public: 1 } },
             ]),
             Graveyard.countDocuments(query),
         ]);
