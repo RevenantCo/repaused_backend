@@ -133,7 +133,8 @@ async function getGraveyardById(req, res, next) {
 
         const graveyard = await Graveyard
             .findOne({ _id: id, ...PUBLIC_GRAVEYARD_FILTER })
-            .select('title description')
+            .select('title description owner created_at')
+            .populate('owner', 'name nickname')
             .lean();
 
         if (!graveyard) {
@@ -160,11 +161,24 @@ async function getGraveyardById(req, res, next) {
             : [];
         const countById = new Map(counts.map(c => [c._id.toString(), c.count]));
 
+        const ownerName = graveyard.owner?.name || '';
+        const ownerNickname = graveyard.owner?.nickname || '';
+
         return res.status(200).json({
             message: "Graveyards details fetched successfully",
             data: {
+                id: graveyard._id,
                 title: graveyard.title,
                 description: graveyard.description,
+                created_at: graveyard.created_at,
+                owner: graveyard.owner
+                    ? {
+                        name: ownerName,
+                        nickname: ownerNickname,
+                        initials: initialsFor(ownerName, ownerNickname),
+                        handle: ownerNickname,
+                    }
+                    : null,
                 projects: projects.map(proj => projectView(proj, { flowerCount: countById.get(proj._id.toString()) || 0 })),
             },
         });
