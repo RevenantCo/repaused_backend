@@ -13,6 +13,7 @@ Express.js API for Repaused. Users create **graveyards** for abandoned work, add
 ## Project structure
 
 ```
+
 src/
   server.js                     # App entry point, middleware, route mounting
   config/
