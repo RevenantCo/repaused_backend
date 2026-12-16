@@ -106,21 +106,34 @@ function createGraveyardValidation(body) {
     const fields = {};
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
+    const data = {};
 
     if (!title) {
         fields.title = 'Title is required';
     } else if (title.length > 150) {
         fields.title = 'Title must be at most 150 characters';
+    } else {
+        data.title = title;
     }
 
     if (!description) {
         fields.description = 'Description is required';
+    } else {
+        data.description = description;
+    }
+
+    if (body.is_public !== undefined) {
+        if (typeof body.is_public !== 'boolean') {
+            fields.is_public = 'is_public must be a boolean';
+        } else {
+            data.is_public = body.is_public;
+        }
     }
 
     if (Object.keys(fields).length) {
         return { ok: false, fields };
     }
-    return { ok: true, data: { title, description } };
+    return { ok: true, data };
 }
 
 
@@ -139,6 +152,11 @@ function updateGraveyardValidation(body) {
         const description = typeof body.description === 'string' ? body.description.trim() : '';
         if (!description) fields.description = 'Description is required';
         else data.description = description;
+    }
+
+    if (body.is_public !== undefined) {
+        if (typeof body.is_public !== 'boolean') fields.is_public = 'is_public must be a boolean';
+        else data.is_public = body.is_public;
     }
 
     if (Object.keys(fields).length) return { ok: false, fields };

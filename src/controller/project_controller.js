@@ -14,7 +14,8 @@ const PUBLIC_GRAVEYARD_FILTER = {
 };
 
 // Adds a new abandoned project inside one of the logged-in user's graveyards.
-// The GitHub details are typed in by the owner; nothing is fetched from GitHub.
+// GitHub metadata is usually imported by the owner from the repository URL and
+// can then be corrected by hand before the project is created.
 async function createProject(req, res, next) {
     try {
         const result = createProjectValidation(req.body);
