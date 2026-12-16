@@ -63,6 +63,7 @@ npm install
 PORT=3000
 MONGO_DB_URI=your_mongodb_connection_string
 JWT_SECRET=replace_with_a_long_random_string
+GITHUB_TOKEN=optional_github_pat_for_imports
 ```
 
 Generate a secret with:
