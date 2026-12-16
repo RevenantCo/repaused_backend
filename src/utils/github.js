@@ -122,9 +122,30 @@ async function fetchLastCommitDate(owner, repo) {
     return commits[0]?.commit?.committer?.date ?? null;
 }
 
+async function fetchRepository(owner, repo) {
+    const [repoData, readme, lastCommit] = await Promise.all([
+        fetchRepo(owner, repo),
+        fetchReadme(owner, repo),
+        fetchLastCommitDate(owner, repo),
+    ]);
+
+    return {
+        repository_url: `https://github.com/${owner}/${repo}`,
+        repo_name: repoData.name || repo,
+        readme: readme || '',
+        description: repoData.description || '',
+        stars: repoData.stargazers_count ?? 0,
+        main_language: repoData.language || '',
+        last_commit_date: lastCommit ? new Date(lastCommit) : null,
+        creation_date: repoData.created_at ? new Date(repoData.created_at) : null,
+    };
+}
+
 module.exports = {
     parseRepositoryUrl,
+    parseGithubUrl: parseRepositoryUrl,
     fetchRepo,
     fetchReadme,
     fetchLastCommitDate,
+    fetchRepository,
 };
